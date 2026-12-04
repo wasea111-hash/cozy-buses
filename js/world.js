@@ -94,6 +94,7 @@ export class World {
     this.cz = cz;
     this.themeKey = themeKey;
     this.houseSpots = [];
+    this.swayers = [];
     this.sun.target.position.set(0, 0, cz);
     this.sun.position.set(th.sunPos[0], th.sunPos[1], cz + th.sunPos[2]);
     this.renderer.toneMappingExposure = th.exposure;
@@ -112,13 +113,24 @@ export class World {
     // верхняя дорога (уходит за экран)
     this._m(T(new THREE.BoxGeometry(90, 0.02, 1.4)), roadM, 0, 0.01, lay.zTop, false);
     // бордюр и площадка стоянки
-    this._m(T(slab(C + 0.24, R + 0.24, 0.28, 0.05)), mat(0xf3efe6), 0, 0, R / 2, false);
+    // стоянка любой формы: бордюр + плитки только там, где есть парковка
     const lotM = mat(themeKey === 'evening' ? 0xb9bccb : 0xdfe2e8, { roughness: 0.85 });
-    this._m(T(slab(C, R, 0.2, 0.06)), lotM, 0, 0, R / 2, false);
-    // линии разметки клеток
-    const lineM = mat(themeKey === 'evening' ? 0xa6aabb : 0xc9cdd6);
-    for (let c = 1; c < C; c++) this._m(geo(`vl${R}`, () => new THREE.BoxGeometry(0.035, 0.005, R - 0.2)), lineM, c - C / 2, 0.062, R / 2, false);
-    for (let r = 1; r < R; r++) this._m(geo(`hl${C}`, () => new THREE.BoxGeometry(C - 0.2, 0.005, 0.035)), lineM, 0, 0.062, r, false);
+    const curbM = mat(0xf3efe6);
+    const cells = [];
+    lay.mask.forEach((row, r) => row.forEach((m, c) => m && cells.push([c, r])));
+    const curbG = geo('curbtile', () => slab(1.12, 1.12, 0.18, 0.05));
+    const tileG = geo('lottile', () => slab(0.94, 0.94, 0.12, 0.065));
+    const curbI = new THREE.InstancedMesh(curbG, curbM, cells.length);
+    const tileI = new THREE.InstancedMesh(tileG, lotM, cells.length);
+    const o2 = new THREE.Object3D();
+    cells.forEach(([c, r], i) => {
+      o2.position.set(c - C / 2 + 0.5, 0, r + 0.5);
+      o2.updateMatrix();
+      curbI.setMatrixAt(i, o2.matrix);
+      tileI.setMatrixAt(i, o2.matrix);
+    });
+    curbI.receiveShadow = tileI.receiveShadow = true;
+    this.group.add(curbI, tileI);
 
     // пунктир на дорогах
     const dashes = [];
@@ -325,6 +337,19 @@ export class World {
   }
 
   _tree(x, z, rnd, themeKey) {
+    const start = this.group.children.length;
+    this._treeParts(x, z, rnd, themeKey);
+    // собираем дерево в группу, чтобы оно качалось на ветру
+    const tg = new THREE.Group();
+    tg.position.set(x, 0, z);
+    const parts = this.group.children.slice(start);
+    for (const p of parts) { this.group.remove(p); p.position.x -= x; p.position.z -= z; tg.add(p); }
+    tg.userData.ph = rnd() * 6;
+    this.group.add(tg);
+    this.swayers.push(tg);
+  }
+
+  _treeParts(x, z, rnd, themeKey) {
     const s = 0.8 + rnd() * 0.6;
     const greens = themeKey === 'sunset' ? [0x7aa84a, 0xb4b84a, 0x5f9a48] : [0x4fae55, 0x67c25a, 0x3f9a58, 0x7cc95a];
     const leaf = mat(greens[Math.floor(rnd() * greens.length)], { roughness: 0.8, flatShading: true });
@@ -429,6 +454,10 @@ export class World {
   }
 
   update(dt, t) {
+    for (const tg of this.swayers || []) {
+      tg.rotation.z = Math.sin(t * 1.1 + tg.userData.ph) * 0.035;
+      tg.rotation.x = Math.sin(t * 0.8 + tg.userData.ph * 1.7) * 0.025;
+    }
     for (const m of this.fireflies || []) {
       const u = m.userData;
       m.position.set(u.x + Math.sin(t * 0.4 + u.ph) * 0.6, u.y + Math.sin(t * 0.9 + u.ph * 2) * 0.25, u.z + Math.cos(t * 0.35 + u.ph) * 0.6);

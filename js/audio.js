@@ -281,6 +281,48 @@ export class SoundEngine {
     [0, 4, 7, 12, 16].forEach((d, i) => this.pop(mtof(base + d), t + i * 0.05, 0.22, -0.4 + i * 0.2));
   }
 
+  land() {
+    if (!this.ok) return;
+    const t = this.now;
+    this._tone('sine', 140, t, 0.003, 0.18, 0.12, this.sfxDry, 70, 0.1);
+    this._noise(t, 0.06, 'lowpass', 600, 1, 0.05, 0.003, this.sfxDry);
+  }
+
+  // лёд: стеклянный «динь», треск и звон
+  iceTick() {
+    if (!this.ok) return;
+    const t = this.now;
+    this._tone('sine', 2093, t, 0.001, 0.07, 0.25, this.sfxBus);
+    this._tone('sine', 3136, t + 0.03, 0.001, 0.04, 0.2, this.sfxBus);
+  }
+  iceClink() {
+    if (!this.ok) return;
+    const t = this.now;
+    this._noise(t, 0.04, 'highpass', 5000, 1, 0.08, 0.001, this.sfxDry);
+    this._tone('sine', 2637, t, 0.001, 0.08, 0.18, this.sfxBus);
+    this._tone('sine', 1760, t + 0.05, 0.001, 0.05, 0.2, this.sfxBus);
+  }
+  iceCrack() {
+    if (!this.ok) return;
+    const t = this.now;
+    for (let i = 0; i < 6; i++) this._noise(t + i * 0.035 + Math.random() * 0.02, 0.05, 'bandpass', 2500 + Math.random() * 3000, 2, 0.1, 0.001, this.sfxDry);
+    [96, 100, 103, 108].forEach((m, i) => this._tone('sine', mtof(m), t + 0.1 + i * 0.05, 0.001, 0.05, 0.35, this.sfxBus));
+    this.pop(mtof(79), t + 0.05, 0.2);
+  }
+  lockClank() {
+    if (!this.ok) return;
+    const t = this.now;
+    this._tone('square', 180, t, 0.002, 0.05, 0.08, this.sfxDry, 120);
+    this._noise(t, 0.08, 'bandpass', 3200, 6, 0.12, 0.001, this.sfxDry);
+    this._tone('sine', 1250, t + 0.02, 0.001, 0.05, 0.15, this.sfxBus);
+  }
+  keyFly() {
+    if (!this.ok) return;
+    const t = this.now;
+    this._noise(t, 0.8, 'bandpass', 800, 3, 0.04, 0.2, this.sfxBus, 3000);
+    [72, 76, 79, 84].forEach((m, i) => this.pop(mtof(m + 12), t + 0.12 + i * 0.12, 0.12));
+  }
+
   // кошачье мурчание
   purr() {
     if (!this.ok) return;
@@ -431,8 +473,35 @@ export class SoundEngine {
     [57, 60, 64].forEach((m) => this._tone('triangle', mtof(m), t + 0.9, 0.5, 0.04, 2.2, f));
   }
 
+  // Вибрация. Android — navigator.vibrate (короткие импульсы телефоны часто «глотают»,
+  // поэтому делаем их длиннее). iPhone не умеет vibrate, но на iOS 18+ даёт
+  // тактильный отклик при переключении системного свитча — используем его.
   vibrate(ms) {
-    if (this.vib && navigator.vibrate) navigator.vibrate(ms);
+    if (!this.vib) return;
+    if (typeof navigator.vibrate === 'function') {
+      const p = Array.isArray(ms) ? ms.map((v, i) => (i % 2 === 0 ? Math.max(28, v * 1.6) : v)) : Math.max(30, ms * 2);
+      try { navigator.vibrate(p); } catch (e) {}
+      return;
+    }
+    const pulses = Array.isArray(ms) ? Math.ceil(ms.length / 2) : 1;
+    for (let i = 0; i < pulses; i++) setTimeout(() => this._iosTick(), i * 90);
+  }
+  _iosTick() {
+    const now = performance.now();
+    if (now - (this._lastTick || 0) < 50) return;
+    this._lastTick = now;
+    if (!this._sw) {
+      const l = document.createElement('label');
+      const i = document.createElement('input');
+      i.type = 'checkbox';
+      i.setAttribute('switch', '');
+      l.appendChild(i);
+      l.setAttribute('aria-hidden', 'true');
+      l.style.cssText = 'position:fixed;left:-200px;top:0;opacity:0;width:1px;height:1px;overflow:hidden;';
+      document.body.appendChild(l);
+      this._sw = l;
+    }
+    this._sw.click();
   }
 
   // ---------- фоновая музыка (генеративный lo-fi эмбиент) ----------

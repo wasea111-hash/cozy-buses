@@ -118,33 +118,27 @@ export function makeBus(len, colorHex, seats) {
   const zStart = -L / 2 + 0.58, zEnd = L / 2 - 0.22;
   const step = (zEnd - zStart) / rows;
   const dotG = geo('dot', () => new THREE.CylinderGeometry(0.085, 0.085, 0.025, 16));
-  const headG = geo('seathead', () => new THREE.SphereGeometry(0.085, 14, 10));
   const heads = [];
   for (let i = 0; i < rows; i++) {
     for (const sx of [-0.155, 0.155]) {
       const z = zStart + step * (i + 0.5);
       mg.put(dotG, white, sx, 0.735, z);
-      const h = add(inner, headG, mat(0xffffff), sx, 0.8, z);
-      h.visible = false;
-      heads.push(h);
+      heads.push(new THREE.Vector3(sx, 0.8, z));
+    }
+  }
+  // колёса
+  const wheelG = geo('wheel', () => { const g = new THREE.CylinderGeometry(0.16, 0.16, 0.12, 16); g.rotateZ(Math.PI / 2); return g; });
+  const hubG = geo('hub', () => { const g = new THREE.CylinderGeometry(0.075, 0.075, 0.13, 6); g.rotateZ(Math.PI / 2); return g; });
+  const tire = mat(0x2b2b33, { roughness: 0.9 });
+  for (const sx of [-0.39, 0.39]) {
+    for (const sz of [-(L / 2 - 0.33), L / 2 - 0.33]) {
+      mg.put(wheelG, tire, sx, 0.16, sz);
+      mg.put(hubG, chrome, sx * 1.02, 0.16, sz);
     }
   }
   const geos = [];
   mg.build(inner, geos);
-
-  // колёса (отдельно — они крутятся)
-  const wheelG = geo('wheel', () => { const g = new THREE.CylinderGeometry(0.16, 0.16, 0.12, 18); g.rotateZ(Math.PI / 2); return g; });
-  const hubG = geo('hub', () => { const g = new THREE.CylinderGeometry(0.075, 0.075, 0.13, 6); g.rotateZ(Math.PI / 2); return g; });
   const wheels = [];
-  for (const sx of [-0.39, 0.39]) {
-    for (const sz of [-(L / 2 - 0.33), L / 2 - 0.33]) {
-      const w = add(inner, wheelG, mat(0x2b2b33, { roughness: 0.9 }), sx, 0.16, sz);
-      const hub = new THREE.Mesh(hubG, chrome);
-      hub.position.x = sx * 0.02;
-      w.add(hub);
-      wheels.push(w);
-    }
-  }
 
   return { root, inner, bodyMat, skirtMat, roofMat, heads, wheels, L, geos, mats: [bodyMat, skirtMat, roofMat] };
 }
@@ -207,7 +201,8 @@ const heartTex = () => canvasTex('heart', (g) => {
 const SKIN = [0xffdbb5, 0xf1c27d, 0xe0ac69, 0xc68642, 0x8d5524, 0xffe4d0];
 const HAIR = [0x3b2a20, 0x5a3825, 0x1d1d1f, 0xd9a441, 0xa0522d, 0x8f8f8f, 0xe07a5f];
 
-export function makePerson(colorHex, vip = false) {
+export const HIDDEN_SHIRT = 0xb9bfca;
+export function makePerson(colorHex, vip = false, hidden = false) {
   const g = new THREE.Group();
   const body = new THREE.Group();
   g.add(body);
@@ -217,8 +212,9 @@ export function makePerson(colorHex, vip = false) {
   const eyeG = geo('peye', () => new THREE.SphereGeometry(0.016, 6, 6));
   const armG = geo('parm', () => { const a = new THREE.CapsuleGeometry(0.032, 0.1, 3, 6); a.translate(0, -0.07, 0); return a; });
   const legG = geo('pleg', () => new THREE.CapsuleGeometry(0.035, 0.05, 3, 6));
-  const shirt = mat(colorHex, { roughness: 0.5 });
-  add(body, bodyG, shirt, 0, 0.22, 0);
+  const shirt = mat(hidden ? HIDDEN_SHIRT : colorHex, { roughness: 0.5 });
+  const shirts = [];
+  shirts.push(add(body, bodyG, shirt, 0, 0.22, 0));
   const skin = mat(SKIN[Math.floor(Math.random() * SKIN.length)]);
   add(body, headG, skin, 0, 0.47, 0);
   const hairStyle = Math.random();
@@ -244,7 +240,7 @@ export function makePerson(colorHex, vip = false) {
     const a = new THREE.Group();
     a.position.set(sx, 0.3, 0);
     a.rotation.z = sx > 0 ? 0.12 : -0.12;
-    add(a, armG, shirt, 0, 0, 0);
+    shirts.push(add(a, armG, shirt, 0, 0, 0));
     body.add(a);
     arms.push(a);
   }
@@ -259,7 +255,15 @@ export function makePerson(colorHex, vip = false) {
       add(body, geo('vipcrowntip', () => new THREE.ConeGeometry(0.022, 0.05, 6)), gold, Math.cos(a) * 0.075, 0.65, Math.sin(a) * 0.075);
     }
   }
+  // шапочка-капюшон у незнакомца
+  let hood = null;
+  if (hidden) {
+    hood = add(body, geo('hood', () => new THREE.SphereGeometry(0.118, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.6)), mat(0x9aa1ae), 0, 0.48, -0.015);
+    hood.rotation.x = -0.35;
+  }
   g.userData.body = body;
+  g.userData.shirts = shirts;
+  g.userData.hood = hood;
   g.userData.arms = arms;
   g.userData.legs = legs;
   return g;
@@ -313,6 +317,109 @@ export function makeCat() {
   return g;
 }
 
+// ---------- лёд ----------
+export function makeIce(L) {
+  const g = new THREE.Group();
+  const iceM = new THREE.MeshStandardMaterial({ color: 0xbfeaff, transparent: true, opacity: 0.55, roughness: 0.08, metalness: 0.1, emissive: 0x3a7a9a, emissiveIntensity: 0.25 });
+  const block = new THREE.Mesh(new RoundedBoxGeometry(0.98, 0.9, L + 0.16, 2, 0.1), iceM);
+  block.position.y = 0.45;
+  g.add(block);
+  const shardM = mat(0xe8f8ff, { roughness: 0.1, transparent: true, opacity: 0.85 });
+  for (let i = 0; i < 5; i++) {
+    const s = new THREE.Mesh(geo('shard', () => new THREE.OctahedronGeometry(0.12, 0)), shardM);
+    s.position.set((Math.random() - 0.5) * 0.6, 0.92, (Math.random() - 0.5) * (L - 0.3));
+    s.scale.set(1, 1.6, 1);
+    s.rotation.set(Math.random(), Math.random(), Math.random());
+    g.add(s);
+  }
+  const counter = makeCounter();
+  counter.sprite.position.y = 1.35;
+  g.add(counter.sprite);
+  g.userData = { mats: [iceM], geos: [block.geometry], counter };
+  return g;
+}
+
+export function makeCounter() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 128;
+  const ctx = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
+  sprite.scale.setScalar(0.55);
+  sprite.renderOrder = 6;
+  const set = (n) => {
+    ctx.clearRect(0, 0, 128, 128);
+    ctx.fillStyle = '#e9f8ff';
+    ctx.beginPath(); ctx.arc(64, 64, 52, 0, Math.PI * 2); ctx.fill();
+    ctx.lineWidth = 8; ctx.strokeStyle = '#5bb8e6'; ctx.stroke();
+    ctx.fillStyle = '#2f7fb0';
+    ctx.font = 'bold 70px Nunito, Arial, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(String(n), 64, 70);
+    tex.needsUpdate = true;
+  };
+  return { sprite, set };
+}
+
+// ---------- замок с цепями ----------
+export function makeChains(L, keyColor) {
+  const g = new THREE.Group();
+  const chainM = mat(0x6b7280, { metalness: 0.7, roughness: 0.35 });
+  const linkG = geo('link', () => new THREE.TorusGeometry(0.055, 0.018, 6, 10));
+  for (const side of [-1, 1]) {
+    const n = Math.round(Math.hypot(0.9, L * 0.8) / 0.09);
+    for (let i = 0; i < n; i++) {
+      const k = i / (n - 1);
+      const l = new THREE.Mesh(linkG, chainM);
+      l.position.set(-0.45 * side + 0.9 * side * k, 0.76, -L * 0.4 + L * 0.8 * k);
+      l.rotation.set(Math.PI / 2, 0, Math.atan2(0.9 * side, L * 0.8) + (i % 2) * Math.PI / 2);
+      g.add(l);
+    }
+  }
+  const lock = new THREE.Group();
+  const body = new THREE.Mesh(geo('plbody', () => new RoundedBoxGeometry(0.34, 0.28, 0.14, 2, 0.04)), mat(keyColor, { metalness: 0.5, roughness: 0.3 }));
+  lock.add(body);
+  const shackle = new THREE.Mesh(geo('plshackle', () => new THREE.TorusGeometry(0.1, 0.03, 8, 16, Math.PI)), mat(0xc9ced8, { metalness: 0.7, roughness: 0.3 }));
+  shackle.position.y = 0.13;
+  lock.add(shackle);
+  const hole = new THREE.Mesh(geo('plhole', () => new THREE.CircleGeometry(0.035, 10)), mat(0x3a3020));
+  hole.position.set(0, -0.02, 0.071);
+  lock.add(hole);
+  lock.position.set(0, 1.05, 0);
+  lock.traverse((o) => (o.castShadow = true));
+  g.add(lock);
+  g.userData = { lock, shackle };
+  return g;
+}
+
+const keyTexCache = {};
+export function makeKeySprite(color) {
+  const hex = '#' + color.toString(16).padStart(6, '0');
+  if (!keyTexCache[hex]) {
+    keyTexCache[hex] = canvasTex('key' + hex, (g) => {
+      g.fillStyle = 'rgba(255,255,255,0.92)';
+      g.beginPath(); g.arc(64, 64, 58, 0, Math.PI * 2); g.fill();
+      g.strokeStyle = hex; g.lineWidth = 7; g.stroke();
+      g.fillStyle = hex; g.strokeStyle = 'rgba(0,0,0,0.25)'; g.lineWidth = 3;
+      g.beginPath(); g.arc(40, 64, 18, 0, Math.PI * 2); g.fill(); g.stroke();
+      g.fillStyle = 'rgba(255,255,255,0.95)';
+      g.beginPath(); g.arc(40, 64, 7, 0, Math.PI * 2); g.fill();
+      g.fillStyle = hex;
+      g.fillRect(54, 58, 50, 12); g.strokeRect(54, 58, 50, 12);
+      g.fillRect(86, 70, 9, 14); g.fillRect(98, 70, 7, 10);
+    });
+  }
+  const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: keyTexCache[hex], depthTest: false }));
+  s.scale.setScalar(0.6);
+  s.renderOrder = 6;
+  return s;
+}
+
+export function makeSeatHead(colorHex) {
+  return new THREE.Mesh(geo('seathead', () => new THREE.SphereGeometry(0.085, 12, 8)), mat(colorHex));
+}
+
 // ---------- указатель-подсказка ----------
 export function makeHintArrow() {
   const g = new THREE.Group();
@@ -363,6 +470,22 @@ export class Particles {
       const a = Math.random() * Math.PI * 2;
       const sp = (1 + Math.random() * 1.5) * power;
       p.v.set(Math.cos(a) * sp, 2 + Math.random() * 2 * power, Math.sin(a) * sp);
+    }
+  }
+  shards(x, y, z, n = 16) {
+    for (let i = 0; i < n; i++) {
+      const m = new THREE.Mesh(this.oct, new THREE.MeshStandardMaterial({ color: 0xd8f4ff, transparent: true, roughness: 0.1, emissive: 0x6ab8e0, emissiveIntensity: 0.3 }));
+      m.position.set(x + (Math.random() - 0.5) * 0.6, y, z + (Math.random() - 0.5) * 1.2);
+      m.scale.set(0.06, 0.1, 0.06).multiplyScalar(0.8 + Math.random());
+      const p = this._add(m, 0.8 + Math.random() * 0.4, (p, dt, k) => {
+        p.v.y -= 9 * dt;
+        p.mesh.position.addScaledVector(p.v, dt);
+        if (p.mesh.position.y < 0.05) { p.mesh.position.y = 0.05; p.v.multiplyScalar(0.5); p.v.y = Math.abs(p.v.y) * 0.4; }
+        p.mesh.rotation.x += dt * 9; p.mesh.rotation.z += dt * 7;
+        p.mesh.material.opacity = 1 - k * k;
+      });
+      const a = Math.random() * Math.PI * 2, sp = 1.2 + Math.random() * 2;
+      p.v.set(Math.cos(a) * sp, 2.5 + Math.random() * 2.5, Math.sin(a) * sp);
     }
   }
   hearts(x, y, z, n = 4) {

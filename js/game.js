@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { generateLevel, exitPath, DIRS } from './levelgen.js';
-import { makeBus, makePerson, makeQMark, makeHintArrow, Particles, setBusColor, disposeBus, makePlanter, makeCat, mat, MYSTERY } from './models.js';
+import { generateLevel, exitPath, DIRS, KEY_COLORS } from './levelgen.js';
+import { makeBus, makePerson, makeQMark, makeHintArrow, Particles, setBusColor, disposeBus, makePlanter, makeCat, mat, MYSTERY, makeIce, makeChains, makeKeySprite, makeSeatHead } from './models.js';
 import { World, THEMES, THEME_ORDER } from './world.js';
 
 const SLOTS = 7;
@@ -80,7 +80,10 @@ export class Game {
     const lv = (this.lv = generateLevel(level));
     const { C, R, maxLen } = lv;
 
-    for (const b of this.buses || []) disposeBus(b.vis);
+    for (const b of this.buses || []) {
+      disposeBus(b.vis);
+      if (b.iceVis) { b.iceVis.userData.mats.forEach((m) => m.dispose()); b.iceVis.userData.geos.forEach((g) => g.dispose()); }
+    }
     this.root.clear();
     this.tweens = [];
     this.timers = [];
@@ -97,20 +100,36 @@ export class Game {
       locked: [0, SLOTS - 1],
       zMin: zFront - 0.75 - 2 * 0.55 - 0.55,
       zMax: R + 1.4,
+      mask: lv.mask,
     });
     this.themeKey = THEME_ORDER[(level - 1) % THEME_ORDER.length];
     this.world.build(lay, this.themeKey, level);
     this.sound.setAmbience(THEMES[this.themeKey].amb);
 
     // автобусы
-    this.grid = Array.from({ length: R }, () => Array(C).fill(-1));
+    this.grid = lv.mask.map((row) => row.map((m) => (m ? -1 : -3)));
     this.buses = lv.buses.map((src) => {
       const b = {
         id: src.id, len: src.len, dir: src.dir, hc: src.hc, hr: src.hr, cells: src.cells,
         seats: src.seats, color: src.color, mystery: !!src.mystery, revealed: !src.mystery,
         state: 'lot', filled: 0, reserved: 0, slot: -1, mover: null, yawT: null,
+        ice: src.ice || 0, lock: src.lock, key: src.key, unlocked: false,
       };
       b.vis = makeBus(b.len, b.mystery ? MYSTERY : b.color, b.seats);
+      if (b.ice) {
+        b.iceVis = makeIce(b.vis.L);
+        b.iceVis.userData.counter.set(b.ice);
+        b.vis.inner.add(b.iceVis);
+      }
+      if (b.lock !== undefined) {
+        b.chains = makeChains(b.vis.L, KEY_COLORS[b.lock]);
+        b.vis.inner.add(b.chains);
+      }
+      if (b.key !== undefined) {
+        b.keySprite = makeKeySprite(KEY_COLORS[b.key]);
+        b.keySprite.position.y = 1.2;
+        b.vis.inner.add(b.keySprite);
+      }
       b.vis.root.traverse((o) => (o.userData.busId = b.id));
       let sx = 0, sz = 0;
       for (const [c, r] of b.cells) {
@@ -128,6 +147,23 @@ export class Game {
       }
       this.root.add(b.vis.root);
       return b;
+    });
+
+    // автобусы мягко падают на стоянку
+    const cxm = 0, czm = R / 2;
+    this.buses.forEach((b) => {
+      const d = Math.hypot(b.pos.x - cxm, b.pos.z - czm);
+      b.state = 'intro';
+      b.vis.root.position.y = 7;
+      this.after(0.05 + d * 0.06 + Math.random() * 0.08, () => {
+        this.tween(0.42, (k) => (b.vis.root.position.y = 7 * (1 - k)), 'in', () => {
+          b.vis.root.position.y = 0;
+          if (b.state === 'intro') b.state = 'lot';
+          this._squash(b, 0.8, 1.12);
+          this.particles.puff(b.pos.x, 0.15, b.pos.z, 1.2);
+          if (b.id % 3 === 0) this.sound.land();
+        });
+      });
     });
 
     // клумбы
@@ -153,7 +189,8 @@ export class Game {
     this.open = this.slots.map((_, i) => !lay.locked.includes(i));
 
     // пассажиры
-    this.queue = lv.queue.map((color) => ({ color, mesh: null, phase: Math.random() * 6, vip: Math.random() < 0.035 }));
+    this.queue = lv.queue.map((color) => ({ color, mesh: null, phase: Math.random() * 6, vip: Math.random() < 0.035, hidden: !!lv.hiddenQueue, hop: 0 }));
+    this.idleT = 0;
     this.combo = 0;
     this.lastFull = -10;
     this.walkers = [];
@@ -192,7 +229,7 @@ export class Game {
   }
 
   _spawnPerson(p, pos) {
-    p.mesh = makePerson(p.color, p.vip);
+    p.mesh = makePerson(p.color, p.vip, p.hidden);
     p.mesh.position.set(pos.x, 0.1, pos.z);
     p.mesh.scale.setScalar(0.001);
     this.root.add(p.mesh);
@@ -304,7 +341,10 @@ export class Game {
   _vibe(ms) { this.sound.vibrate(ms); }
 
   tapBus(b) {
+    this.idleT = 0;
     if (this.heli) return this.flyBus(b);
+    if (b.ice > 0) return this._iceBump(b);
+    if (b.lock !== undefined && !b.unlocked) return this._lockBump(b);
     const block = this._blockInfo(b);
     if (block) return this.bump(b, block);
     const slot = this._freeSlot(b.pos.x);
@@ -349,6 +389,99 @@ export class Game {
 
   _leaveLot(b) {
     for (const [c, r] of b.cells) this.grid[r][c] = -1;
+    this._onLotExit(b);
+  }
+
+  // ---------- лёд и замки ----------
+  _onLotExit(b) {
+    let ticked = false;
+    for (const o of this.buses) {
+      if (o === b || o.ice <= 0 || !['lot', 'bump', 'intro'].includes(o.state)) continue;
+      o.ice--;
+      const ctr = o.iceVis.userData.counter;
+      ctr.set(o.ice);
+      this.tween(0.35, (k) => ctr.sprite.scale.setScalar(0.55 * (1 + Math.sin(k * Math.PI) * 0.45)), 'lin');
+      if (o.ice === 0) this.after(0.25, () => this._thaw(o));
+      else ticked = true;
+    }
+    if (ticked) this.sound.iceTick();
+    if (b.key !== undefined && b.keySprite) this._sendKey(b);
+  }
+
+  _thaw(o) {
+    o.ice = 0;
+    const iv = o.iceVis;
+    if (!iv) return;
+    o.iceVis = null;
+    this.sound.iceCrack();
+    this._vibe(30);
+    this.particles.shards(o.pos.x, 0.6, o.pos.z, 18);
+    this.tween(0.4, (k) => { iv.scale.setScalar(1 + k * 0.25); iv.children[0].material.opacity = 0.55 * (1 - k); }, 'out', () => {
+      o.vis.inner.remove(iv);
+      iv.userData.mats.forEach((m) => m.dispose());
+      iv.userData.geos.forEach((g) => g.dispose());
+    });
+    this._squash(o, 1.15, 0.92);
+  }
+
+  _sendKey(b) {
+    const sp = b.keySprite;
+    b.keySprite = null;
+    const target = this.buses.find((o) => o.lock === b.key && !o.unlocked);
+    const wp = new THREE.Vector3();
+    sp.getWorldPosition(wp);
+    b.vis.inner.remove(sp);
+    sp.position.copy(wp);
+    this.root.add(sp);
+    if (!target) { this.root.remove(sp); return; }
+    const to = new THREE.Vector3(target.pos.x, 1.4, target.pos.z);
+    this.sound.keyFly();
+    this.tween(0.9, (k) => {
+      sp.position.lerpVectors(wp, to, k);
+      sp.position.y += Math.sin(k * Math.PI) * 2.2;
+      sp.material.rotation = k * Math.PI * 4;
+      if (Math.random() < 0.4) this.particles.sparkle(sp.position.x, sp.position.y, sp.position.z, KEY_COLORS[b.key], 1, 0.3);
+    }, 'inOut', () => {
+      this.root.remove(sp);
+      this._unlock(target);
+    });
+  }
+
+  _unlock(t) {
+    if (t.unlocked) return;
+    t.unlocked = true;
+    const ch = t.chains;
+    if (!ch) return;
+    t.chains = null;
+    this.sound.unlock();
+    this._vibe(30);
+    const { lock, shackle } = ch.userData;
+    this.particles.sparkle(t.pos.x, 1.1, t.pos.z, KEY_COLORS[t.lock], 14, 1);
+    this.tween(0.25, (k) => (shackle.position.y = 0.13 + k * 0.12), 'out', () => {
+      this.tween(0.55, (k) => {
+        lock.position.y = 1.17 + k * 1.2;
+        lock.rotation.z = k * 2;
+        lock.scale.setScalar(1 - k * 0.95);
+        for (const c of ch.children) if (c !== lock) c.scale.setScalar(1 - k);
+      }, 'in', () => t.vis.inner.remove(ch));
+    });
+    this._squash(t, 1.12, 0.94);
+  }
+
+  _iceBump(b) {
+    this.sound.iceClink();
+    this._vibe(25);
+    this._wiggle(b);
+    const n = b.ice;
+    const w = n % 10 === 1 && n % 100 !== 11 ? 'автобус' : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 10 || n % 100 >= 20) ? 'автобуса' : 'автобусов';
+    this.cb.toast?.(`🧊 Растает, когда со стоянки уедут ещё ${n} ${w}`);
+  }
+
+  _lockBump(b) {
+    this.sound.lockClank();
+    this._vibe(25);
+    this._wiggle(b);
+    this.cb.toast?.('🔒 Нужен ключ — он лежит на другом автобусе');
   }
 
   bump(b, { free, hit }) {
@@ -417,6 +550,11 @@ export class Game {
     }
     b.vis.root.position.x = b.pos.x;
     b.vis.root.position.z = b.pos.z;
+    // покачивание на рессорах и наклон при разгоне
+    const acc = (m.speed - (m.prev || 0)) / Math.max(dt, 0.001);
+    m.prev = m.speed;
+    b.vis.inner.position.y = Math.abs(Math.sin(this.time * 17 + b.id)) * 0.03;
+    b.vis.inner.rotation.x = THREE.MathUtils.lerp(b.vis.inner.rotation.x, THREE.MathUtils.clamp(acc * 0.004, -0.08, 0.08), 0.2);
     // колёса крутятся
     for (const w of b.vis.wheels) w.rotation.x -= m.speed * dt * 6;
     // облачка из выхлопной трубы
@@ -434,6 +572,8 @@ export class Game {
 
   _park(b) {
     b.state = 'parked';
+    b.vis.inner.position.y = 0;
+    b.vis.inner.rotation.x = 0;
     b.yawT = 0;
     this.sound.brake();
     this._squash(b, 0.9, 1.06);
@@ -456,6 +596,8 @@ export class Game {
     this.moves++;
     this.slots[slot] = b.id;
     b.slot = slot;
+    if (b.ice > 0) this._thaw(b);
+    if (b.lock !== undefined && !b.unlocked) this._unlock(b);
     this._leaveLot(b);
     b.state = 'moving';
     if (b.mystery && !b.revealed) this._reveal(b);
@@ -488,7 +630,7 @@ export class Game {
   // ---------- автобусы-сюрпризы ----------
   afterLotChange(initial = false) {
     for (const b of this.buses) {
-      if (b.state !== 'lot' || !b.mystery || b.revealed) continue;
+      if ((b.state !== 'lot' && b.state !== 'intro') || !b.mystery || b.revealed) continue;
       if (!this._blockInfo(b)) {
         if (initial) {
           b.revealed = true;
@@ -539,12 +681,14 @@ export class Game {
       const dx = tx - m.position.x, dz = tz - m.position.z;
       const d = Math.hypot(dx, dz);
       const body = m.userData.body;
+      const hopY = p.hop > 0 ? Math.sin((1 - p.hop) * Math.PI) * 0.26 : 0;
+      if (p.hop > 0) p.hop = Math.max(0, p.hop - dt / 0.42);
       if (d > 0.005) {
         const s = Math.min(d, speed * dt);
         m.position.x += (dx / d) * s;
         m.position.z += (dz / d) * s;
         p.phase += dt * 16;
-        body.position.y = Math.abs(Math.sin(p.phase)) * 0.07;
+        body.position.y = Math.abs(Math.sin(p.phase)) * 0.07 + hopY;
         m.rotation.y = angleTo(m.rotation.y, Math.atan2(dx, dz), dt * 12);
         body.rotation.z = Math.sin(p.phase) * 0.08;
         const sw = Math.sin(p.phase * 0.5) * 0.7;
@@ -554,7 +698,7 @@ export class Game {
         m.userData.legs[1].position.z = -sw * 0.05;
       } else {
         for (const a of m.userData.arms) a.rotation.x *= 0.85;
-        body.position.y *= 0.8;
+        body.position.y = hopY > 0 ? hopY : body.position.y * 0.8;
         body.rotation.z *= 0.8;
         m.rotation.y = angleTo(m.rotation.y, 0, dt * 6);
         p.phase += dt * 2.5;
@@ -567,6 +711,7 @@ export class Game {
       if (!p.mesh) continue;
       const q = this.queuePos(i);
       move(p, q.x, q.z, 4.6);
+      if (p.hidden && i < 4) this._unmask(p);
     }
     for (let i = this.walkers.length - 1; i >= 0; i--) {
       const p = this.walkers[i];
@@ -591,10 +736,12 @@ export class Game {
     p.mesh = null;
 
     const i = b.filled++;
-    const h = b.vis.heads[i];
-    if (h) {
-      h.material = mat(p.color);
-      h.visible = true;
+    const hp = b.vis.heads[i];
+    if (hp) {
+      const h = makeSeatHead(p.color);
+      h.position.copy(hp);
+      h.scale.setScalar(0.001);
+      b.vis.inner.add(h);
       this.tween(0.35, (k) => h.scale.setScalar(Math.max(0.001, k)), 'back');
     }
     this.sound.board();
@@ -623,6 +770,8 @@ export class Game {
       this._vibe([15, 30, 15]);
       this.particles.sparkle(b.pos.x, 1.0, b.pos.z, 0xffe680, 12, 1);
       this.after(0.55, () => this._depart(b));
+      // очередь радуется
+      this.queue.slice(0, 14).forEach((q, i) => this.after(i * 0.035, () => (q.hop = 1)));
     }
   }
 
@@ -692,6 +841,40 @@ export class Game {
     return true;
   }
 
+  _unmask(p) {
+    p.hidden = false;
+    const m = p.mesh;
+    if (!m) return;
+    const sm = mat(p.color, { roughness: 0.5 });
+    m.userData.shirts.forEach((x) => (x.material = sm));
+    if (m.userData.hood) m.userData.body.remove(m.userData.hood);
+    p.hop = 1;
+    this.particles.sparkle(m.position.x, 0.6, m.position.z, p.color, 5, 0.5);
+  }
+
+  // если долго ничего не происходит — подходящий автобус сам подпрыгивает
+  _idleHint(dt) {
+    const busy = this.walkers.length || this.buses.some((b) => b.state === 'moving' || b.state === 'intro');
+    if (busy || this.over || this.won || !this.inputEnabled) { this.idleT = 0; return; }
+    this.idleT += dt;
+    if (this.idleT < 9) return;
+    this.idleT = 4.5;
+    const head = this.queue[0];
+    const ok = this.buses.filter((b) => b.state === 'lot' && !b.ice && (b.lock === undefined || b.unlocked) && !this._blockInfo(b));
+    const b = ok.find((x) => head && x.revealed && x.color === head.color) || ok[0];
+    if (!b) return;
+    this.tween(0.5, (k) => (b.vis.inner.position.y = Math.sin(k * Math.PI * 2) * 0.12 * (1 - k * 0.5) + Math.abs(Math.sin(k * Math.PI * 2)) * 0.1), 'lin', () => (b.vis.inner.position.y = 0));
+  }
+
+  celebrate() {
+    // котик радуется вместе со всеми
+    const p = this.cat.position;
+    this.particles.hearts(p.x + 0.1, p.y + 0.6, p.z, 6);
+    this.sound.meow();
+    const c = this.cat;
+    this.tween(0.6, (k) => (c.position.y = 0.33 + Math.sin(k * Math.PI) * 0.6), 'lin');
+  }
+
   // ---------- котик и человечки ----------
   petCat() {
     const { body, head } = this.cat.userData;
@@ -715,9 +898,9 @@ export class Game {
     p.waving = true;
     this.sound.peep();
     const m = p.mesh, arm = m.userData.arms[1];
+    p.hop = 1;
     this.tween(0.6, (k) => {
       if (!p.mesh) return;
-      m.userData.body.position.y = Math.sin(Math.min(1, k * 2) * Math.PI) * 0.22;
       arm.rotation.z = -Math.sin(k * Math.PI) * 2.6;
       arm.rotation.x = Math.sin(k * Math.PI * 6) * 0.3 * Math.sin(k * Math.PI);
     }, 'lin', () => { p.waving = false; arm.rotation.z = 0.12; });
@@ -742,7 +925,7 @@ export class Game {
 
   // ---------- подсказка ----------
   _showHint() {
-    const b = this.buses.find((x) => x.state === 'lot' && !this._blockInfo(x));
+    const b = this.buses.find((x) => (x.state === 'lot' || x.state === 'intro') && !x.ice && x.lock === undefined && !this._blockInfo(x));
     if (!b) return;
     this.hint = { mesh: makeHintArrow(), bus: b };
     this.root.add(this.hint.mesh);
@@ -762,6 +945,7 @@ export class Game {
         this.sound.win();
         this._vibe([30, 50, 30, 50, 60]);
         this.particles.confetti(0, (this.lay.zMin + this.lay.zMax) / 2, 160);
+        this.celebrate();
         this.cb.onWin?.();
       });
       return;
@@ -812,10 +996,11 @@ export class Game {
       this._updateBoarding(dt);
       this._updatePeople(dt);
       this._updateCat(dt);
+      this._idleHint(dt);
       this._checkEnd(dt);
       if (this.hint) {
         const b = this.hint.bus;
-        if (b.state !== 'lot') this._clearHint();
+        if (b.state !== 'lot' && b.state !== 'intro') this._clearHint();
         else this.hint.mesh.position.set(b.pos.x, 1.5 + Math.abs(Math.sin(this.time * 4)) * 0.3, b.pos.z);
       }
     }
