@@ -42,17 +42,18 @@
   <div id="start" class="screen">
     <div class="startCard">
       <div class="logoBus">🚌</div>
+      <div id="hello"></div>
       <h1>Уютные<br>автобусы</h1>
       <p class="sub">Рассади пассажиров по автобусам их цвета</p>
       <button id="btnPlay" class="big">Играть</button>
-      <p class="tip">🎧 Лучше со звуком</p>
+      <p class="tip">🎧 Лучше со звуком · 🐱 котика можно погладить</p>
     </div>
   </div>
 
   <div id="winModal" class="modal hidden">
     <div class="card">
       <div class="stars">⭐⭐⭐</div>
-      <h2>Все уехали!</h2>
+      <h2 id="winTitle">Все уехали!</h2>
       <p class="reward">+<b id="rewardNum">0</b> 🪙</p>
       <button id="btnNext" class="big">Дальше</button>
     </div>
@@ -71,6 +72,7 @@
   <div id="settingsModal" class="modal hidden">
     <div class="card">
       <h2>Настройки</h2>
+      <label class="row">💛 Имя <input type="text" id="playerName" maxlength="16" placeholder="для комплиментов"></label>
       <label class="row">🎵 Музыка <input type="range" id="volMusic" min="0" max="1" step="0.05"></label>
       <label class="row">🔔 Звуки <input type="range" id="volSfx" min="0" max="1" step="0.05"></label>
       <label class="row check">📳 Вибрация <input type="checkbox" id="vib"></label>

@@ -7,7 +7,7 @@ const KEY = 'cozy-buses-v1';
 const PRICES = { slot: 60, heli: 45, shuffle: 30 };
 
 const save = Object.assign(
-  { level: 1, coins: 100, inv: { slot: 2, heli: 2, shuffle: 2 }, music: 0.5, sfx: 0.8, vib: true },
+  { level: 1, coins: 100, inv: { slot: 2, heli: 2, shuffle: 2 }, music: 0.5, sfx: 0.8, vib: true, name: '' },
   JSON.parse(localStorage.getItem(KEY) || '{}')
 );
 const persist = () => localStorage.setItem(KEY, JSON.stringify(save));
@@ -57,13 +57,38 @@ function pay(k) {
   hud();
 }
 
+const PRAISE = ['Умница, {n}!', 'Браво, {n}!', 'Ты чудо, {n}!', 'Великолепно, {n}!', 'Так держать, {n}!', '{n}, ты лучшая!'];
+const PRAISE_ANON = ['Все уехали!', 'Великолепно!', 'Браво!', 'Чудесно!', 'Так держать!'];
+const pick = (a) => a[Math.floor(Math.random() * a.length)];
+
+function floatText(pos, text, cls) {
+  const v = pos.clone().project(game.camera);
+  const el = document.createElement('div');
+  el.className = 'float ' + (cls || '');
+  el.textContent = text;
+  el.style.left = ((v.x + 1) / 2) * innerWidth + 'px';
+  el.style.top = ((1 - v.y) / 2) * innerHeight + 'px';
+  document.body.appendChild(el);
+  setTimeout(() => el.remove(), 1500);
+}
+
 const game = new Game($('game'), sound, {
   onHud: hud,
   toast,
+  float: floatText,
+  onCoins: (n) => {
+    save.coins += n;
+    persist();
+    $('coins').textContent = save.coins;
+    $('coinPill').classList.remove('bump');
+    void $('coinPill').offsetWidth;
+    $('coinPill').classList.add('bump');
+  },
   onHeliMode: (on) => document.querySelector('[data-b=heli]').classList.toggle('active', on),
   onWin: () => {
     const reward = 10 + Math.min(40, save.level * 2);
     $('rewardNum').textContent = reward;
+    $('winTitle').textContent = save.name ? pick(PRAISE).replace('{n}', save.name) : pick(PRAISE_ANON);
     $('winModal').classList.remove('hidden');
     $('winModal').dataset.reward = reward;
     const stars = $('winModal').querySelector('.stars');
@@ -177,11 +202,13 @@ $('btnSettings').onclick = () => {
   $('volMusic').value = save.music;
   $('volSfx').value = save.sfx;
   $('vib').checked = save.vib;
+  $('playerName').value = save.name;
   $('settingsModal').classList.remove('hidden');
 };
 $('volMusic').oninput = (e) => { save.music = +e.target.value; sound.setMusicVol(save.music); persist(); };
 $('volSfx').oninput = (e) => { save.sfx = +e.target.value; sound.setSfxVol(save.sfx); persist(); };
 $('volSfx').onchange = () => sound.board();
+$('playerName').oninput = (e) => { save.name = e.target.value.trim().slice(0, 16); persist(); greet(); };
 $('vib').onchange = (e) => { save.vib = e.target.checked; sound.vib = save.vib; persist(); };
 $('btnClose').onclick = () => { sound.click(); $('settingsModal').classList.add('hidden'); };
 $('btnRestart').onclick = () => {
@@ -191,6 +218,12 @@ $('btnRestart').onclick = () => {
   startLevel();
 };
 
+function greet() {
+  $('hello').textContent = save.name ? `Привет, ${save.name}! 💛` : '';
+}
+greet();
+
+window.__game = game;
 // фон за стартовым экраном
 game.load(save.level);
 hud();

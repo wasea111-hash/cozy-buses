@@ -145,3 +145,24 @@ button.soft {
   .pill { padding: 7px 11px; font-size: 15px; }
   h1 { font-size: 44px; }
 }
+
+#hello { font-size: 20px; font-weight: 900; color: #d0587a; min-height: 8px; }
+.row input[type=text] {
+  width: 58%; font-family: inherit; font-size: 16px; font-weight: 800; color: #4b4566;
+  border: 2px solid #e2dcff; border-radius: 12px; padding: 6px 10px; outline: none; background: #fff;
+}
+.row input[type=text]:focus { border-color: #8b7bff; }
+.float {
+  position: fixed; transform: translate(-50%, -50%); pointer-events: none; z-index: 40;
+  font-weight: 900; font-size: 22px; color: #fff; white-space: nowrap;
+  text-shadow: 0 2px 0 rgba(60, 50, 90, 0.45), 0 4px 12px rgba(60, 50, 90, 0.3);
+  animation: floatUp 1.5s ease-out forwards;
+}
+.float.gold { color: #ffd34d; }
+.float.combo { font-size: 28px; color: #ff8fb8; }
+@keyframes floatUp {
+  0% { opacity: 0; transform: translate(-50%, -30%) scale(0.6); }
+  15% { opacity: 1; transform: translate(-50%, -60%) scale(1.15); }
+  30% { transform: translate(-50%, -70%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -220%) scale(1); }
+}

@@ -16,7 +16,7 @@ export const COLORS = [
 
 export const DIRS = { up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0] };
 const DIR_KEYS = ['up', 'down', 'left', 'right'];
-export const SEATS = { 2: 4, 3: 6, 4: 8 };
+export const SEATS = { 2: 4, 3: 6, 4: 8, 5: 10 };
 
 export function mulberry32(a) {
   return function () {
@@ -52,15 +52,16 @@ export function exitPath(hc, hr, dir, C, R) {
 
 export function levelParams(L) {
   return {
-    C: L <= 2 ? 5 : L <= 8 ? 6 : 7,
-    R: L <= 1 ? 5 : L <= 4 ? 6 : L <= 12 ? 7 : 8,
-    nColors: L <= 1 ? 2 : L <= 4 ? 3 : L <= 8 ? 4 : L <= 14 ? 5 : L <= 22 ? 6 : 7,
-    window: L <= 3 ? 2 : L <= 12 ? 3 : 4,
-    simSlots: L <= 6 ? 4 : 5,
-    fill: Math.min(0.86, 0.52 + L * 0.03),
-    lenW: L <= 3 ? [0.6, 0.4, 0] : L <= 8 ? [0.45, 0.4, 0.15] : [0.35, 0.4, 0.25],
-    mystery: L >= 8 ? Math.min(0.3, 0.12 + (L - 8) * 0.01) : 0,
-    minBuses: L <= 1 ? 4 : 6,
+    C: L <= 1 ? 5 : L <= 3 ? 6 : L <= 8 ? 7 : 8,
+    R: L <= 1 ? 5 : L <= 3 ? 7 : L <= 8 ? 8 : L <= 16 ? 9 : 10,
+    nColors: L <= 1 ? 2 : L <= 3 ? 3 : L <= 6 ? 4 : L <= 10 ? 5 : L <= 16 ? 6 : L <= 24 ? 7 : 8,
+    window: L <= 2 ? 2 : L <= 6 ? 3 : 4,
+    simSlots: L <= 3 ? 4 : 5,
+    fill: Math.min(0.9, 0.58 + L * 0.025),
+    lenW: L <= 2 ? [0.6, 0.4, 0, 0] : L <= 6 ? [0.4, 0.4, 0.2, 0] : [0.3, 0.35, 0.25, 0.1],
+    mystery: L >= 7 ? Math.min(0.35, 0.15 + (L - 7) * 0.01) : 0,
+    obstacles: L < 5 ? 0 : Math.min(6, 1 + Math.floor((L - 5) / 4)),
+    minBuses: L <= 1 ? 4 : L <= 3 ? 7 : 10,
   };
 }
 
@@ -68,7 +69,8 @@ function pickLen(p, rnd) {
   const x = rnd();
   if (x < p.lenW[0]) return 2;
   if (x < p.lenW[0] + p.lenW[1]) return 3;
-  return 4;
+  if (x < p.lenW[0] + p.lenW[1] + p.lenW[2]) return 4;
+  return 5;
 }
 
 // Симуляция «послушного» игрока: выпускает автобусы строго по порядку order.
@@ -99,16 +101,24 @@ function tryGen(p, rnd, palette) {
   const { C, R } = p;
   const grid = Array.from({ length: R }, () => Array(C).fill(-1));
   const buses = [];
-  let filled = 0;
+  // клумбы-препятствия: стоят намертво, объезжать их нельзя
+  const obstacles = [];
+  for (let t = 0; t < 200 && obstacles.length < (p.obstacles || 0); t++) {
+    const c = Math.floor(rnd() * C), r = Math.floor(rnd() * R);
+    if (grid[r][c] !== -1) continue;
+    grid[r][c] = -2;
+    obstacles.push([c, r]);
+  }
+  let filled = obstacles.length;
   const target = Math.floor(C * R * p.fill);
   for (let t = 0; t < C * R * 40 && filled < target; t++) {
     const len = pickLen(p, rnd);
     const dir = DIR_KEYS[Math.floor(rnd() * 4)];
     const hc = Math.floor(rnd() * C), hr = Math.floor(rnd() * R);
     const cells = busCells(hc, hr, dir, len);
-    if (!cells.every(([c, r]) => c >= 0 && c < C && r >= 0 && r < R && grid[r][c] < 0)) continue;
+    if (!cells.every(([c, r]) => c >= 0 && c < C && r >= 0 && r < R && grid[r][c] === -1)) continue;
     // путь к краю должен быть свободен от уже стоящих — тогда стоянку всегда можно расчистить
-    if (!exitPath(hc, hr, dir, C, R).every(([c, r]) => grid[r][c] < 0)) continue;
+    if (!exitPath(hc, hr, dir, C, R).every(([c, r]) => grid[r][c] === -1)) continue;
     const id = buses.length;
     cells.forEach(([c, r]) => (grid[r][c] = id));
     filled += len;
@@ -160,7 +170,7 @@ function tryGen(p, rnd, palette) {
   if (p.mystery > 0) for (const b of buses) b.mystery = rnd() < p.mystery;
 
   return {
-    C, R, buses, queue,
+    C, R, buses, queue, obstacles,
     maxLen: Math.max(...buses.map((b) => b.len)),
     palette,
   };
@@ -176,5 +186,5 @@ export function generateLevel(L) {
     if (res) return res;
   }
   // запасной вариант — простой уровень
-  return tryGen({ ...levelParams(1), C: 5, R: 6, nColors: 2 }, mulberry32(L), palette);
+  return tryGen({ ...levelParams(1), C: 5, R: 6, nColors: 2, minBuses: 4 }, mulberry32(L), palette);
 }

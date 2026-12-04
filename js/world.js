@@ -38,6 +38,8 @@ function slab(w, d, r, h) {
   return g;
 }
 
+function T2(w, g) { w.temp.push(g); return g; }
+
 export class World {
   constructor(scene, renderer) {
     this.scene = scene;
@@ -89,6 +91,9 @@ export class World {
     this.sun.color.set(th.sunColor);
     this.sun.intensity = th.sun;
     const cz = (lay.zMin + lay.zMax) / 2;
+    this.cz = cz;
+    this.themeKey = themeKey;
+    this.houseSpots = [];
     this.sun.target.position.set(0, 0, cz);
     this.sun.position.set(th.sunPos[0], th.sunPos[1], cz + th.sunPos[2]);
     this.renderer.toneMappingExposure = th.exposure;
@@ -156,18 +161,45 @@ export class World {
     signDisk.rotation.x = Math.PI / 2;
     const busIcon = this._m(geo('signbus', () => new THREE.BoxGeometry(0.26, 0.15, 0.03)), mat(0xffffff), signX, 1.6, signZ + 0.035);
     busIcon.castShadow = false;
-    this._bench(-swW / 2 + 0.6, lay.zMin + 0.35);
+    this.benchPos = { x: -swW / 2 + 0.6, z: lay.zMin + 0.35 };
+    this._bench(this.benchPos.x, this.benchPos.z);
+    this._shelter(lay, swW);
+    // зебры по бокам остановки
+    for (const sx of [-1, 1]) {
+      for (let i = 0; i < 5; i++) {
+        this._m(geo('zebra', () => new THREE.BoxGeometry(0.14, 0.012, 1.05)), mat(0xf7f3e6), sx * (swW / 2 + 0.7) + (i - 2) * 0.28, 0.022, lay.zTop, false);
+      }
+    }
+    // живая изгородь вдоль кольцевой дороги
+    for (const x of [lay.xL - 1.3, lay.xR + 1.3]) {
+      for (let z = 1.2; z < R - 0.8; z += 1.6) {
+        const h = this._m(geo('hedge', () => new THREE.BoxGeometry(0.42, 0.42, 1.2)), mat(0x4f9e4f, { roughness: 0.9 }), x, 0.21, z);
+        h.scale.y = 0.9 + rnd() * 0.2;
+      }
+    }
 
     // деревья, кусты, цветы
     const isFree = (x, z, pad) =>
       !(x > -swW / 2 - pad && x < swW / 2 + pad && z > lay.zMin - pad && z < lay.zRear + pad) &&
       !(x > lay.xL - 1 - pad && x < lay.xR + 1 + pad && z > lay.zTop - 1 - pad && z < lay.zBot + 1 + pad) &&
       !(z > lay.zTop - 0.9 - pad && z < lay.zTop + 0.9 + pad);
+    // домики подальше от поля
+    let houses = 0;
+    for (let t = 0; t < 400 && houses < 9; t++) {
+      const x = (rnd() - 0.5) * 34;
+      const z = cz + (rnd() - 0.5) * 38;
+      if (!isFree(x, z, 2.2) || Math.abs(x) < 6.5) continue;
+      if (this.houseSpots.some(([hx, hz]) => Math.hypot(hx - x, hz - z) < 3.2)) continue;
+      this.houseSpots.push([x, z]);
+      this._house(x, z, rnd, th, themeKey);
+      houses++;
+    }
     let placed = 0;
     for (let t = 0; t < 900 && placed < 70; t++) {
       const x = (rnd() - 0.5) * 30;
       const z = cz + (rnd() - 0.5) * 34;
       if (!isFree(x, z, 0.4)) continue;
+      if (this.houseSpots.some(([hx, hz]) => Math.hypot(hx - x, hz - z) < 1.8)) continue;
       const k = rnd();
       if (k < 0.45) this._tree(x, z, rnd, themeKey);
       else if (k < 0.7) this._bush(x, z, rnd, th);
@@ -201,6 +233,95 @@ export class World {
       this.group.add(c);
       this.clouds.push(c);
     }
+
+    // светлячки вечером
+    this.fireflies = [];
+    if (themeKey === 'evening' || themeKey === 'sunset') {
+      const n = themeKey === 'evening' ? 36 : 12;
+      for (let i = 0; i < n; i++) {
+        const m = new THREE.Mesh(geo('fly', () => new THREE.SphereGeometry(0.045, 6, 6)), new THREE.MeshBasicMaterial({ color: 0xeaff8a, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false }));
+        this.temp.push(m.material);
+        let x, z;
+        do { x = (rnd() - 0.5) * 26; z = cz + (rnd() - 0.5) * 30; } while (!isFree(x, z, 0.2));
+        m.userData = { x, z, y: 0.4 + rnd() * 1.2, ph: rnd() * 10 };
+        this.group.add(m);
+        this.fireflies.push(m);
+      }
+    }
+    // птички
+    this.birds = [];
+    this.birdTimer = 3;
+    this.birdsOn = themeKey !== 'evening';
+  }
+
+  _spawnFlock() {
+    const n = 3 + Math.floor(Math.random() * 3);
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    const z0 = this.cz + (Math.random() - 0.5) * 14;
+    const wingG = geo('wing', () => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, -0.06, 0, 0, 0.08, 0.28, 0, 0], 3));
+      g.computeVertexNormals();
+      return g;
+    });
+    const m = mat(0x4a4458, { side: THREE.DoubleSide, roughness: 0.9 });
+    for (let i = 0; i < n; i++) {
+      const b = new THREE.Group();
+      const l = new THREE.Mesh(wingG, m), r = new THREE.Mesh(wingG, m);
+      r.scale.x = -1;
+      b.add(l, r);
+      b.add(new THREE.Mesh(geo('birdbody', () => new THREE.SphereGeometry(0.05, 6, 5)), m));
+      b.position.set(-dir * (16 + i * 0.7), 4.5 + Math.random() * 1.5, z0 + (i % 2 ? 0.6 : -0.6) * Math.ceil(i / 2));
+      b.rotation.y = dir > 0 ? -Math.PI / 2 : Math.PI / 2;
+      b.userData = { l, r, dir, ph: Math.random() * 6, speed: 2.4 + Math.random() * 0.4 };
+      this.group.add(b);
+      this.birds.push(b);
+    }
+  }
+
+  _shelter(lay, swW) {
+    const z = lay.zMin + 0.05;
+    const post = mat(0x8a93a3, { metalness: 0.4, roughness: 0.4 });
+    for (const sx of [-3.5, 3.5]) this._m(geo('spost', () => new THREE.CylinderGeometry(0.04, 0.04, 1.25, 8)), post, sx, 0.72, z);
+    const roof = this._m(geo('sroof', () => new THREE.BoxGeometry(7.3, 0.06, 0.6)), mat(0x7fc3e8, { transparent: true, opacity: 0.75, roughness: 0.2 }), 0, 1.36, z + 0.1);
+    roof.castShadow = true;
+    this._m(geo('sroofedge', () => new THREE.BoxGeometry(7.4, 0.1, 0.06)), mat(0x3f86ff), 0, 1.36, z + 0.4);
+    const back = this._m(geo('sback', () => new THREE.BoxGeometry(7, 0.75, 0.03)), mat(0xbfe4ff, { transparent: true, opacity: 0.35, roughness: 0.1 }), 0, 0.78, z - 0.15, false);
+    back.receiveShadow = false;
+  }
+
+  _house(x, z, rnd, th, themeKey) {
+    const walls = [0xfff1e0, 0xffe0e6, 0xe4f2ff, 0xfff6c8, 0xe6ffe8, 0xf0e6ff];
+    const roofs = [0xe8695a, 0x6c8cd5, 0x8d6e63, 0xf2a65a, 0x5bb08a];
+    const w = 1.5 + rnd() * 0.6, d = 1.3 + rnd() * 0.4, h = 0.9 + rnd() * 0.4;
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    g.rotation.y = Math.round(rnd() * 3) * (Math.PI / 2) + (rnd() - 0.5) * 0.3;
+    this.group.add(g);
+    const put = (geom, m, px, py, pz, shadow = true) => {
+      const mesh = new THREE.Mesh(geom, m);
+      mesh.position.set(px, py, pz);
+      mesh.castShadow = shadow; mesh.receiveShadow = true;
+      g.add(mesh);
+      return mesh;
+    };
+    put(T2(this, new THREE.BoxGeometry(w, h, d)), mat(walls[Math.floor(rnd() * walls.length)], { roughness: 0.8 }), 0, h / 2, 0);
+    // двускатная крыша: треугольник, вытянутый вдоль дома
+    const tri = new THREE.Shape();
+    tri.moveTo(-d / 2 - 0.14, 0); tri.lineTo(d / 2 + 0.14, 0); tri.lineTo(0, 0.42 + d * 0.22); tri.closePath();
+    const roofG = T2(this, new THREE.ExtrudeGeometry(tri, { depth: w + 0.2, bevelEnabled: false }));
+    roofG.translate(0, 0, -(w + 0.2) / 2);
+    roofG.rotateY(Math.PI / 2);
+    put(roofG, mat(roofs[Math.floor(rnd() * roofs.length)], { roughness: 0.7, flatShading: true }), 0, h, 0);
+    put(geo('chim', () => new THREE.BoxGeometry(0.18, 0.4, 0.18)), mat(0xb0645a), w * 0.25, h + 0.3, -d * 0.2);
+    const lit = themeKey === 'evening' || themeKey === 'sunset';
+    const win = lit ? mat(0xffe6a0, { emissive: 0xffc35a, emissiveIntensity: themeKey === 'evening' ? 1.4 : 0.5 }) : mat(0x9fd3f5, { roughness: 0.2, metalness: 0.2 });
+    for (const sx of [-w * 0.28, w * 0.28]) {
+      put(geo('hwin', () => new THREE.BoxGeometry(0.3, 0.28, 0.03)), win, sx, h * 0.58, d / 2 + 0.01, false);
+      put(geo('hwinf', () => new THREE.BoxGeometry(0.36, 0.05, 0.05)), mat(0xffffff), sx, h * 0.58 - 0.16, d / 2 + 0.02, false);
+    }
+    put(geo('hdoor', () => new THREE.BoxGeometry(0.28, 0.48, 0.03)), mat(0x9b6a45), 0, 0.24, d / 2 + 0.01, false);
+    put(geo('hstep', () => new THREE.BoxGeometry(0.5, 0.06, 0.2)), mat(0xd8d2c6), 0, 0.03, d / 2 + 0.1, false);
   }
 
   _tree(x, z, rnd, themeKey) {
@@ -308,6 +429,23 @@ export class World {
   }
 
   update(dt, t) {
+    for (const m of this.fireflies || []) {
+      const u = m.userData;
+      m.position.set(u.x + Math.sin(t * 0.4 + u.ph) * 0.6, u.y + Math.sin(t * 0.9 + u.ph * 2) * 0.25, u.z + Math.cos(t * 0.35 + u.ph) * 0.6);
+      m.material.opacity = 0.35 + 0.65 * Math.max(0, Math.sin(t * 1.6 + u.ph));
+    }
+    if (this.birdsOn) {
+      this.birdTimer -= dt;
+      if (this.birdTimer <= 0) { this.birdTimer = 14 + Math.random() * 16; this._spawnFlock(); }
+    }
+    for (let i = (this.birds || []).length - 1; i >= 0; i--) {
+      const b = this.birds[i], u = b.userData;
+      b.position.x += u.dir * u.speed * dt;
+      b.position.y += Math.sin(t * 1.5 + u.ph) * dt * 0.2;
+      const f = Math.sin(t * 11 + u.ph) * 0.7;
+      u.l.rotation.z = f; u.r.rotation.z = -f;
+      if (Math.abs(b.position.x) > 20) { this.group.remove(b); this.birds.splice(i, 1); }
+    }
     for (const c of this.clouds) {
       c.position.x = c.userData.baseX + Math.sin(t * 0.08 * c.userData.speed * 4 + c.userData.phase) * 1.5;
       c.position.y += Math.sin(t * 0.5 + c.userData.phase) * dt * 0.05;

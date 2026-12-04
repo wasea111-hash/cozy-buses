@@ -59,6 +59,13 @@ export class SoundEngine {
     const sfxSend = ctx.createGain(); sfxSend.gain.value = 0.32;
     this.sfxBus.connect(sfxSend); sfxSend.connect(this.verb);
 
+    // «сухая» шина для чпоков: почти без эха — звук плотный и сочный
+    this.sfxDry = ctx.createGain();
+    this.sfxDry.gain.value = this.sfxVol;
+    this.sfxDry.connect(this.master);
+    const drySend = ctx.createGain(); drySend.gain.value = 0.07;
+    this.sfxDry.connect(drySend); drySend.connect(this.verb);
+
     this.musicBus = ctx.createGain();
     this.musicBus.gain.value = this.musicVol * 0.9;
     this.musicBus.connect(this.master);
@@ -99,6 +106,7 @@ export class SoundEngine {
     this.sfxVol = v;
     if (!this.ctx) return;
     this.sfxBus.gain.setTargetAtTime(v, this.now, 0.05);
+    this.sfxDry.gain.setTargetAtTime(v, this.now, 0.05);
   }
   setAmbience(kind) { this.ambience = kind; }
 
@@ -171,6 +179,28 @@ export class SoundEngine {
     this._tone('sine', freq * 5.4, t, 0.001, vol * 0.1, 0.3, out);
   }
 
+  // «чпок»: пузырёк — быстрый взлёт высоты + щелчок + мягкий удар снизу
+  pop(f, t, vol = 0.3, pan = 0, dest = this.sfxDry) {
+    const ctx = this.ctx;
+    const out = this._out(dest, pan);
+    const o = ctx.createOscillator();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f * 0.5, t);
+    o.frequency.exponentialRampToValueAtTime(f * 1.4, t + 0.03);
+    o.frequency.exponentialRampToValueAtTime(f * 1.15, t + 0.09);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(vol, t + 0.004);
+    g.gain.exponentialRampToValueAtTime(vol * 0.25, t + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.12);
+    o.connect(g); g.connect(out);
+    o.start(t); o.stop(t + 0.14);
+    // щелчок губ
+    this._noise(t, 0.018, 'bandpass', 2600 + f, 1.4, vol * 0.45, 0.001, out);
+    // упругий низ
+    this._tone('sine', f * 0.42, t, 0.002, vol * 0.45, 0.06, out, f * 0.28, 0.05);
+  }
+
   // ---------- игровые звуки ----------
   click() {
     if (!this.ok) return;
@@ -182,7 +212,7 @@ export class SoundEngine {
   tap() {
     if (!this.ok) return;
     const t = this.now;
-    this._tone('sine', 480, t, 0.004, 0.2, 0.17, this.sfxBus, 760, 0.07);
+    this.pop(520, t, 0.3);
     this.engine(t, 0.7);
   }
 
@@ -223,16 +253,84 @@ export class SoundEngine {
     this.lastBoard = t;
     const i = this.streak++;
     const step = i % 10;
-    const midi = 72 + Math.floor(step / 5) * 12 + PENTA[step % 5];
-    this.kalimba(mtof(midi), t, 0.2, this.sfxBus, (Math.random() - 0.5) * 0.5);
-    this._tone('sine', 900, t, 0.002, 0.04, 0.04, this.sfxBus, 1400);
+    // серия посадок поднимается «лесенкой» чпоков
+    const midi = 67 + Math.floor(step / 5) * 12 + PENTA[step % 5];
+    const f = mtof(midi) * (0.98 + Math.random() * 0.04);
+    this.pop(f, t, 0.32, (Math.random() - 0.5) * 0.5);
   }
 
   full() {
     if (!this.ok) return;
     const t = this.now;
-    [84, 88, 91, 96].forEach((m, i) => this.kalimba(mtof(m), t + i * 0.065, 0.13, this.sfxBus, -0.2 + i * 0.13));
-    this.horn(t + 0.38);
+    [72, 76, 79, 84].forEach((m, i) => this.pop(mtof(m), t + i * 0.07, 0.26, -0.3 + i * 0.2));
+    this.horn(t + 0.4);
+  }
+
+  vip() {
+    if (!this.ok) return;
+    const t = this.now;
+    this.pop(mtof(84), t, 0.25);
+    this.pop(mtof(91), t + 0.07, 0.22);
+    this.bell(mtof(103), t + 0.12, 0.04);
+  }
+
+  combo(n) {
+    if (!this.ok) return;
+    const t = this.now;
+    const base = 72 + Math.min(n, 5) * 2;
+    [0, 4, 7, 12, 16].forEach((d, i) => this.pop(mtof(base + d), t + i * 0.05, 0.22, -0.4 + i * 0.2));
+  }
+
+  // кошачье мурчание
+  purr() {
+    if (!this.ok) return;
+    const ctx = this.ctx, t = this.now, dur = 1.8;
+    const s = ctx.createBufferSource();
+    s.buffer = this.noise; s.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass'; f.frequency.value = 260; f.Q.value = 3;
+    const am = ctx.createGain();
+    am.gain.value = 0;
+    const lfo = ctx.createOscillator();
+    lfo.frequency.value = 24;
+    const lfoGain = ctx.createGain();
+    lfoGain.gain.value = 0.5;
+    lfo.connect(lfoGain); lfoGain.connect(am.gain);
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, t);
+    env.gain.linearRampToValueAtTime(0.5, t + 0.25);
+    env.gain.setValueAtTime(0.5, t + dur - 0.5);
+    env.gain.linearRampToValueAtTime(0.0001, t + dur);
+    s.connect(f); f.connect(am); am.connect(env); env.connect(this.sfxDry);
+    s.start(t); lfo.start(t);
+    s.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05);
+  }
+
+  // тихое «мррп»
+  meow() {
+    if (!this.ok) return;
+    const ctx = this.ctx, t = this.now;
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(420, t);
+    o.frequency.linearRampToValueAtTime(700, t + 0.12);
+    o.frequency.linearRampToValueAtTime(520, t + 0.3);
+    const f1 = ctx.createBiquadFilter();
+    f1.type = 'bandpass'; f1.Q.value = 4;
+    f1.frequency.setValueAtTime(900, t);
+    f1.frequency.linearRampToValueAtTime(1500, t + 0.12);
+    f1.frequency.linearRampToValueAtTime(1000, t + 0.3);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.linearRampToValueAtTime(0.12, t + 0.05);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+    o.connect(f1); f1.connect(g); g.connect(this.sfxBus);
+    o.start(t); o.stop(t + 0.36);
+  }
+
+  peep() {
+    if (!this.ok) return;
+    this.pop(mtof(88 + Math.floor(Math.random() * 5)), this.now, 0.16);
   }
 
   horn(t) {
@@ -263,8 +361,8 @@ export class SoundEngine {
   reveal() {
     if (!this.ok) return;
     const t = this.now;
-    this.bell(mtof(91), t, 0.07);
-    this.bell(mtof(96), t + 0.08, 0.06);
+    this.pop(mtof(79), t, 0.22);
+    this.pop(mtof(86), t + 0.08, 0.2);
   }
 
   fly() {
@@ -294,8 +392,8 @@ export class SoundEngine {
   coin() {
     if (!this.ok) return;
     const t = this.now;
-    this.bell(mtof(95), t, 0.06);
-    this.bell(mtof(100), t + 0.08, 0.06);
+    this.pop(mtof(88), t, 0.18);
+    this.bell(mtof(100), t + 0.03, 0.035);
   }
 
   levelStart() {

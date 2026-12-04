@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { generateLevel, exitPath, DIRS } from './levelgen.js';
-import { makeBus, makePerson, makeQMark, makeHintArrow, Particles, setBusColor, mat, MYSTERY } from './models.js';
+import { makeBus, makePerson, makeQMark, makeHintArrow, Particles, setBusColor, disposeBus, makePlanter, makeCat, mat, MYSTERY } from './models.js';
 import { World, THEMES, THEME_ORDER } from './world.js';
 
 const SLOTS = 7;
@@ -80,7 +80,7 @@ export class Game {
     const lv = (this.lv = generateLevel(level));
     const { C, R, maxLen } = lv;
 
-    for (const b of this.buses || []) b.vis.mats.forEach((m) => m.dispose());
+    for (const b of this.buses || []) disposeBus(b.vis);
     this.root.clear();
     this.tweens = [];
     this.timers = [];
@@ -130,11 +130,32 @@ export class Game {
       return b;
     });
 
+    // клумбы
+    for (const [c, r] of lv.obstacles || []) {
+      this.grid[r][c] = -2;
+      const p = this.cell(c, r);
+      const pl = makePlanter(c * 7 + r);
+      pl.position.set(p.x, 0.06, p.z);
+      pl.rotation.y = (c + r) * 0.7;
+      this.root.add(pl);
+    }
+
+    // котик на скамейке
+    this.cat = makeCat();
+    this.cat.position.set(this.world.benchPos.x, 0.33, this.world.benchPos.z);
+    this.cat.rotation.y = 0.3;
+    this.cat.scale.setScalar(1.7);
+    this.root.add(this.cat);
+    this.catPet = 0;
+    this.catNext = 6 + Math.random() * 8;
+
     this.slots = Array(SLOTS).fill(null);
     this.open = this.slots.map((_, i) => !lay.locked.includes(i));
 
     // пассажиры
-    this.queue = lv.queue.map((color) => ({ color, mesh: null, phase: Math.random() * 6 }));
+    this.queue = lv.queue.map((color) => ({ color, mesh: null, phase: Math.random() * 6, vip: Math.random() < 0.035 }));
+    this.combo = 0;
+    this.lastFull = -10;
     this.walkers = [];
     this.queue.forEach((p, i) => {
       if (i < VISIBLE) {
@@ -171,7 +192,7 @@ export class Game {
   }
 
   _spawnPerson(p, pos) {
-    p.mesh = makePerson(p.color);
+    p.mesh = makePerson(p.color, p.vip);
     p.mesh.position.set(pos.x, 0.1, pos.z);
     p.mesh.scale.setScalar(0.001);
     this.root.add(p.mesh);
@@ -235,6 +256,7 @@ export class Game {
     const rect = this.canvas.getBoundingClientRect();
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.ray.setFromCamera(ndc, this.camera);
+    if (this.cat && this.ray.intersectObject(this.cat, true).length) return this.petCat();
     const roots = this.buses.filter((b) => b.state === 'lot').map((b) => b.vis.root);
     const hits = this.ray.intersectObjects(roots, true);
     let bus = null;
@@ -246,7 +268,16 @@ export class Game {
         if (c >= 0 && c < this.lay.C && r >= 0 && r < this.lay.R && this.grid[r][c] >= 0) bus = this.buses[this.grid[r][c]];
       }
     }
-    if (bus && bus.state === 'lot') this.tapBus(bus);
+    if (bus && bus.state === 'lot') return this.tapBus(bus);
+    // тап по человечку в очереди — он подпрыгивает и машет
+    const people = this.queue.filter((p) => p.mesh).map((p) => p.mesh);
+    const ph = this.ray.intersectObjects(people, true);
+    if (ph.length) {
+      let o = ph[0].object;
+      while (o.parent && !people.includes(o)) o = o.parent;
+      const p = this.queue.find((q) => q.mesh === o);
+      if (p) this._wave(p);
+    }
   }
 
   _blockInfo(b) {
@@ -254,6 +285,7 @@ export class Game {
     for (let i = 0; i < path.length; i++) {
       const [c, r] = path[i];
       const id = this.grid[r][c];
+      if (id === -2) return { free: i, hit: -1 };
       if (id >= 0 && id !== b.id) return { free: i, hit: id };
     }
     return null;
@@ -515,7 +547,13 @@ export class Game {
         body.position.y = Math.abs(Math.sin(p.phase)) * 0.07;
         m.rotation.y = angleTo(m.rotation.y, Math.atan2(dx, dz), dt * 12);
         body.rotation.z = Math.sin(p.phase) * 0.08;
+        const sw = Math.sin(p.phase * 0.5) * 0.7;
+        m.userData.arms[0].rotation.x = sw;
+        m.userData.arms[1].rotation.x = -sw;
+        m.userData.legs[0].position.z = sw * 0.05;
+        m.userData.legs[1].position.z = -sw * 0.05;
       } else {
+        for (const a of m.userData.arms) a.rotation.x *= 0.85;
         body.position.y *= 0.8;
         body.rotation.z *= 0.8;
         m.rotation.y = angleTo(m.rotation.y, 0, dt * 6);
@@ -561,11 +599,27 @@ export class Game {
     }
     this.sound.board();
     this._vibe(6);
+    if (p.vip) {
+      this.sound.vip();
+      this.cb.onCoins?.(3);
+      this.cb.float?.(new THREE.Vector3(this.lay.slotX(b.slot), 1.2, this.lay.zFront), '+3 🪙', 'gold');
+      this.particles.sparkle(this.lay.slotX(b.slot), 0.9, this.lay.zFront, 0xffd34d, 10, 0.9);
+    }
     this._squash(b, 0.95, 1.03);
     this.particles.sparkle(this.lay.slotX(b.slot), 0.6, this.lay.zFront, p.color, 3, 0.5);
     if (b.filled >= b.seats) {
       b.state = 'full';
       this.sound.full();
+      // комбо: автобусы заполняются один за другим
+      this.combo = this.time - this.lastFull < 3.2 ? this.combo + 1 : 1;
+      this.lastFull = this.time;
+      if (this.combo >= 2) {
+        const words = ['', '', 'Комбо!', 'Супер!', 'Чудесно!', 'Волшебно!', 'Невероятно!'];
+        const w = words[Math.min(this.combo, words.length - 1)];
+        this.cb.float?.(new THREE.Vector3(b.pos.x, 1.4, b.pos.z), `${w} ×${this.combo}`, 'combo');
+        this.cb.onCoins?.(this.combo - 1);
+        this.after(0.15, () => this.sound.combo(this.combo));
+      }
       this._vibe([15, 30, 15]);
       this.particles.sparkle(b.pos.x, 1.0, b.pos.z, 0xffe680, 12, 1);
       this.after(0.55, () => this._depart(b));
@@ -636,6 +690,54 @@ export class Game {
     this.over = false;
     this.loseT = 0;
     return true;
+  }
+
+  // ---------- котик и человечки ----------
+  petCat() {
+    const { body, head } = this.cat.userData;
+    this.catPet = 2.2;
+    this.sound.purr();
+    if (Math.random() < 0.5) this.after(0.2, () => this.sound.meow());
+    this._vibe(15);
+    const p = this.cat.position;
+    this.particles.hearts(p.x + 0.1, p.y + 0.5, p.z, 4);
+    this.tween(0.5, (k) => {
+      const w = Math.sin(k * Math.PI);
+      body.scale.set(1 + w * 0.12, 1 - w * 0.1, 1 + w * 0.12);
+      head.rotation.z = w * 0.35;
+    }, 'lin', () => { body.scale.set(1, 1, 1); });
+    if (!this.petCount) this.petCount = 0;
+    if (++this.petCount === 5) this.cb.toast?.('Котик тебя обожает 💕');
+  }
+
+  _wave(p) {
+    if (p.waving) return;
+    p.waving = true;
+    this.sound.peep();
+    const m = p.mesh, arm = m.userData.arms[1];
+    this.tween(0.6, (k) => {
+      if (!p.mesh) return;
+      m.userData.body.position.y = Math.sin(Math.min(1, k * 2) * Math.PI) * 0.22;
+      arm.rotation.z = -Math.sin(k * Math.PI) * 2.6;
+      arm.rotation.x = Math.sin(k * Math.PI * 6) * 0.3 * Math.sin(k * Math.PI);
+    }, 'lin', () => { p.waving = false; arm.rotation.z = 0.12; });
+  }
+
+  _updateCat(dt) {
+    if (!this.cat) return;
+    const { body, head, tail } = this.cat.userData;
+    const t = this.time;
+    tail.rotation.y = Math.sin(t * (this.catPet > 0 ? 6 : 1.6)) * 0.5;
+    if (this.catPet <= 0) body.scale.y = 1 + Math.sin(t * 2.2) * 0.02;
+    this.catPet -= dt;
+    // иногда котик сам поворачивает голову к автобусам
+    this.catNext -= dt;
+    if (this.catNext <= 0) {
+      this.catNext = 5 + Math.random() * 9;
+      const to = (Math.random() - 0.5) * 1.2;
+      const from = head.rotation.y;
+      this.tween(0.6, (k) => (head.rotation.y = from + (to - from) * k), 'inOut');
+    }
   }
 
   // ---------- подсказка ----------
@@ -709,6 +811,7 @@ export class Game {
       }
       this._updateBoarding(dt);
       this._updatePeople(dt);
+      this._updateCat(dt);
       this._checkEnd(dt);
       if (this.hint) {
         const b = this.hint.bus;
