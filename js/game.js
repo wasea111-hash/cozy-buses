@@ -1,12 +1,17 @@
 import * as THREE from 'three';
 import { generateLevel, exitPath, DIRS, KEY_COLORS } from './levelgen.js';
-import { makeBus, makePerson, makeQMark, makeHintArrow, Particles, setBusColor, disposeBus, makePlanter, makeCat, mat, MYSTERY, makeIce, makeChains, makeKeySprite, makeSeatHead } from './models.js';
+import { makeBus, makePerson, makeQMark, makeHintArrow, Particles, setBusColor, disposeBus, makePlanter, makeCat, mat, MYSTERY, makeIce, makeChains, makeKeySprite, makeSeatHead, makeLabel } from './models.js';
 import { World, THEMES, THEME_ORDER } from './world.js';
 
 const SLOTS = 7;
 const SP = 1.12;
-const PER_ROW = 13;
-const VISIBLE = 39;
+const PER_ROW = 14;
+const VISIBLE = 28;
+// кольцевая дорожка: человечки идут по кругу и садятся, проходя мимо своего автобуса
+const LOOP_A = 3.6;      // половина длины прямых участков
+const LOOP_R = 0.55;     // радиус закруглений
+const LOOP_SPEED = 2.1;
+const loopCap = (L) => (L <= 3 ? 22 : L <= 12 ? 18 : L <= 35 ? 16 : L <= 70 ? 14 : 13);
 const YAW = { up: 0, down: Math.PI, left: Math.PI / 2, right: -Math.PI / 2 };
 
 const EASE = {
@@ -48,7 +53,17 @@ export class Game {
     this.inputEnabled = false;
     this.time = 0;
 
-    canvas.addEventListener('pointerdown', (e) => this.onPointer(e));
+    // Тап считаем по отпусканию пальца: в Safari на iPhone только pointerup/touchend
+    // даёт «жест пользователя», без которого не срабатывает тактильный отклик.
+    let down = null;
+    canvas.addEventListener('pointerdown', (e) => { down = { x: e.clientX, y: e.clientY, id: e.pointerId }; });
+    canvas.addEventListener('pointerup', (e) => {
+      if (!down || down.id !== e.pointerId) return;
+      const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y);
+      down = null;
+      if (moved < 14) this.onPointer(e);
+    });
+    canvas.addEventListener('pointercancel', () => (down = null));
     window.addEventListener('resize', () => this.fitCamera());
 
     let last = performance.now();
@@ -91,14 +106,17 @@ export class Game {
 
     const zRear = -1.45;
     const zFront = zRear - maxLen * 0.9 - 0.15;
+    const zb = zFront - 0.5;
+    const loopLay = { a: LOOP_A, r: LOOP_R, zb, zt: zb - 2 * LOOP_R };
     const lay = (this.lay = {
+      loop: loopLay,
       C, R, maxLen, slots: SLOTS,
       xL: -C / 2 - 0.7, xR: C / 2 + 0.7, zTop: -0.7, zBot: R + 0.7,
       zRear, zFront,
       slotX: (i) => (i - (SLOTS - 1) / 2) * SP,
       slotSpan: SLOTS * SP,
       locked: [0, SLOTS - 1],
-      zMin: zFront - 0.75 - 2 * 0.55 - 0.55,
+      zMin: loopLay.zt - 1.55,
       zMax: R + 1.4,
       mask: lv.mask,
     });
@@ -194,6 +212,16 @@ export class Game {
     this.combo = 0;
     this.lastFull = -10;
     this.walkers = [];
+    // кольцевая дорожка
+    const P = 4 * LOOP_A + 2 * Math.PI * LOOP_R;
+    const n = Math.floor(P / 0.5);
+    this.loop = { P, n, sp: P / n, offset: 0, spots: Array(n).fill(null), cap: loopCap(level), count: 0, fullWarned: false };
+    this.loopLabel = makeLabel();
+    const ep = this._loopPt(this._entryS());
+    this.loopLabel.sprite.position.set(LOOP_A + LOOP_R + 0.25, 0.8, ep.z - 0.05);
+    this.root.add(this.loopLabel.sprite);
+    this._labelText = '';
+    this._updateLabel();
     this.queue.forEach((p, i) => {
       if (i < VISIBLE) {
         this._spawnPerson(p, this.queuePos(i));
@@ -220,12 +248,41 @@ export class Game {
     this.sound.levelStart();
   }
 
+  // очередь ждёт над дорожкой змейкой; голова — у входа (справа сверху)
   queuePos(i) {
     const row = Math.floor(i / PER_ROW), k = i % PER_ROW;
-    const half = ((PER_ROW - 1) * 0.5) / 2;
-    const z = this.lay.zFront - 0.75 - row * 0.55;
-    const x = row % 2 === 0 ? -half + k * 0.5 : half - k * 0.5;
+    const x0 = LOOP_A - 0.4;
+    const z = this.lay.loop.zt - 0.55 - row * 0.5;
+    const x = row % 2 === 0 ? x0 - k * 0.5 : x0 - (PER_ROW - 1) * 0.5 + k * 0.5;
     return { x, z };
+  }
+
+  // точка на дорожке по длине пути s (по часовой: низ слева направо, правый полукруг, верх справа налево, левый)
+  _loopPt(s) {
+    const { a, r, zb, zt } = this.lay.loop;
+    const P = this.loop.P;
+    s = ((s % P) + P) % P;
+    if (s < 2 * a) return { x: -a + s, z: zb };
+    s -= 2 * a;
+    const arc = Math.PI * r;
+    if (s < arc) { const t = s / r; return { x: a + r * Math.sin(t), z: zb - r + r * Math.cos(t) }; }
+    s -= arc;
+    if (s < 2 * a) return { x: a - s, z: zt };
+    s -= 2 * a;
+    const t = s / r;
+    return { x: -a - r * Math.sin(t), z: zt + r - r * Math.cos(t) };
+  }
+  _entryS() { return 2 * LOOP_A + Math.PI * LOOP_R + 0.4; }
+  _doorS(i) { return this.lay.slotX(i) + LOOP_A; }
+  _spotS(k) { return this.loop.offset + k * this.loop.sp; }
+  get loopPeople() { return this.loop ? this.loop.spots.filter(Boolean) : []; }
+
+  _updateLabel() {
+    const L = this.loop;
+    const t = `${L.count}/${L.cap}`;
+    if (t === this._labelText) return;
+    this._labelText = t;
+    this.loopLabel.set(t, L.count >= L.cap);
   }
 
   _spawnPerson(p, pos) {
@@ -307,12 +364,13 @@ export class Game {
     }
     if (bus && bus.state === 'lot') return this.tapBus(bus);
     // тап по человечку в очереди — он подпрыгивает и машет
-    const people = this.queue.filter((p) => p.mesh).map((p) => p.mesh);
+    const all = this.queue.concat(this.loopPeople).filter((p) => p.mesh);
+    const people = all.map((p) => p.mesh);
     const ph = this.ray.intersectObjects(people, true);
     if (ph.length) {
       let o = ph[0].object;
       while (o.parent && !people.includes(o)) o = o.parent;
-      const p = this.queue.find((q) => q.mesh === o);
+      const p = all.find((q) => q.mesh === o);
       if (p) this._wave(p);
     }
   }
@@ -655,24 +713,55 @@ export class Game {
   }
 
   // ---------- посадка ----------
-  _updateBoarding(dt) {
+  _updateLoop(dt) {
+    const L = this.loop;
     this.boardTimer -= dt;
-    if (this.boardTimer > 0 || !this.queue.length) return;
-    const head = this.queue[0];
-    let best = null;
-    for (const b of this.buses) {
-      if (b.state !== 'parked' || b.color !== head.color || b.reserved >= b.seats) continue;
-      if (!best || b.reserved > best.reserved) best = b;
+    const prev = L.offset;
+    L.offset += LOOP_SPEED * dt;
+    const P = L.P;
+    const crossed = (u0, u1, c) => Math.floor((u1 - c) / P) !== Math.floor((u0 - c) / P);
+    const eS = this._entryS();
+    for (let k = 0; k < L.n; k++) {
+      const u0 = prev + k * L.sp, u1 = L.offset + k * L.sp;
+      const p = L.spots[k];
+      if (p) {
+        // проходя мимо двери своего автобуса — запрыгивает
+        if (p.joining) continue;
+        for (let i = 0; i < SLOTS; i++) {
+          const id = this.slots[i];
+          if (id === null) continue;
+          const b = this.buses[id];
+          if (b.state !== 'parked' || b.color !== p.color || b.reserved >= b.seats) continue;
+          if (!crossed(u0, u1, this._doorS(i))) continue;
+          b.reserved++;
+          L.spots[k] = null;
+          L.count--;
+          p.bus = b;
+          this.walkers.push(p);
+          this._updateLabel();
+          this.cb.onHud?.();
+          break;
+        }
+      } else if (this.queue.length && L.count < L.cap && this.boardTimer <= 0 && crossed(u0, u1, eS)) {
+        // голова очереди встаёт на свободное место дорожки
+        const h = this.queue.shift();
+        if (!h.mesh) this._spawnPerson(h, this.queuePos(0));
+        h.joining = true;
+        if (h.hidden) this._unmask(h);
+        L.spots[k] = h;
+        L.count++;
+        this.boardTimer = 0.12;
+        this._ensureQueueMeshes();
+        this._updateLabel();
+        const free = this.slots.filter((s, i) => this.open[i] && s === null).length;
+        const canBoard = this.loopPeople.some((q) => this.buses.some((b) => b.state === 'parked' && b.color === q.color && b.reserved < b.seats));
+        if (L.count >= L.cap && this.queue.length && !L.fullWarned && free <= 1 && !canBoard) {
+          L.fullWarned = true;
+          this.cb.toast?.('Дорожка заполнена — выпусти автобус нужного цвета');
+        }
+      }
     }
-    if (!best) return;
-    best.reserved++;
-    this.queue.shift();
-    head.bus = best;
-    this.walkers.push(head);
-    if (!head.mesh) this._spawnPerson(head, this.queuePos(0));
-    this._ensureQueueMeshes();
-    this.boardTimer = 0.11;
-    this.cb.onHud?.();
+    if (L.count < L.cap - 2) L.fullWarned = false;
   }
 
   _updatePeople(dt) {
@@ -711,7 +800,15 @@ export class Game {
       if (!p.mesh) continue;
       const q = this.queuePos(i);
       move(p, q.x, q.z, 4.6);
-      if (p.hidden && i < 4) this._unmask(p);
+      if (p.hidden && i < 3) this._unmask(p);
+    }
+    const L = this.loop;
+    for (let k = 0; k < L.n; k++) {
+      const p = L.spots[k];
+      if (!p || !p.mesh) continue;
+      const q = this._loopPt(this._spotS(k));
+      const d = move(p, q.x, q.z, p.joining ? 5.5 : 4.2);
+      if (p.joining && d < 0.12) p.joining = false;
     }
     for (let i = this.walkers.length - 1; i >= 0; i--) {
       const p = this.walkers[i];
@@ -771,7 +868,7 @@ export class Game {
       this.particles.sparkle(b.pos.x, 1.0, b.pos.z, 0xffe680, 12, 1);
       this.after(0.55, () => this._depart(b));
       // очередь радуется
-      this.queue.slice(0, 14).forEach((q, i) => this.after(i * 0.035, () => (q.hop = 1)));
+      this.loopPeople.concat(this.queue.slice(0, 8)).forEach((q, i) => this.after(i * 0.03, () => (q.hop = 1)));
     }
   }
 
@@ -822,6 +919,7 @@ export class Game {
   smartQueue() {
     const avail = new Map();
     for (const b of this.buses) if (b.state === 'parked') avail.set(b.color, (avail.get(b.color) || 0) + b.seats - b.reserved);
+    for (const p of this.loopPeople) if (avail.get(p.color) > 0) avail.set(p.color, avail.get(p.color) - 1);
     const front = [], back = [];
     for (const p of this.queue) {
       const a = avail.get(p.color) || 0;
@@ -859,7 +957,7 @@ export class Game {
     this.idleT += dt;
     if (this.idleT < 9) return;
     this.idleT = 4.5;
-    const head = this.queue[0];
+    const head = this.loopPeople.find((p) => !this.buses.some((b) => b.state === 'parked' && b.color === p.color)) || this.queue[0];
     const ok = this.buses.filter((b) => b.state === 'lot' && !b.ice && (b.lock === undefined || b.unlocked) && !this._blockInfo(b));
     const b = ok.find((x) => head && x.revealed && x.color === head.color) || ok[0];
     if (!b) return;
@@ -939,7 +1037,7 @@ export class Game {
   // ---------- конец уровня ----------
   _checkEnd(dt) {
     if (this.won || this.over) return;
-    if (!this.queue.length && !this.walkers.length && this.buses.every((b) => b.state === 'leaving' || b.state === 'gone' || b.state === 'full')) {
+    if (!this.queue.length && !this.loop.count && !this.walkers.length && this.buses.every((b) => b.state === 'leaving' || b.state === 'gone' || b.state === 'full')) {
       this.won = true;
       this.after(0.9, () => {
         this.sound.win();
@@ -950,14 +1048,14 @@ export class Game {
       });
       return;
     }
-    if (!this.queue.length) return;
-    const head = this.queue[0];
-    const busy = this.walkers.length || this.buses.some((b) => b.state === 'moving' || b.state === 'bump' || b.state === 'full');
+    if (!this.queue.length && !this.loop.count) return;
+    const busy = this.walkers.length || this.buses.some((b) => b.state === 'moving' || b.state === 'bump' || b.state === 'full' || b.state === 'intro');
     const freeSlot = this.slots.some((s, i) => this.open[i] && s === null);
-    const canBoard = this.buses.some((b) => b.state === 'parked' && b.color === head.color && b.reserved < b.seats);
-    if (!busy && !freeSlot && !canBoard) {
+    const canBoard = this.loopPeople.some((p) => this.buses.some((b) => b.state === 'parked' && b.color === p.color && b.reserved < b.seats));
+    const canEnter = this.queue.length && this.loop.count < this.loop.cap;
+    if (!busy && !freeSlot && !canBoard && !canEnter) {
       this.loseT += dt;
-      if (this.loseT > 0.9) {
+      if (this.loseT > 1.2) {
         this.over = true;
         this.cancelHeli();
         this.sound.lose();
@@ -993,7 +1091,7 @@ export class Game {
         if (this.heli && b.state === 'lot') b.vis.inner.position.y = Math.abs(Math.sin(this.time * 6 + b.id)) * 0.08;
         else if (b.state === 'lot') b.vis.inner.position.y = 0;
       }
-      this._updateBoarding(dt);
+      this._updateLoop(dt);
       this._updatePeople(dt);
       this._updateCat(dt);
       this._idleHint(dt);
@@ -1008,5 +1106,5 @@ export class Game {
     this.world.update(dt, this.time);
   }
 
-  get passengersLeft() { return this.queue ? this.queue.length + this.walkers.length : 0; }
+  get passengersLeft() { return this.queue ? this.queue.length + this.loop.count + this.walkers.length : 0; }
 }

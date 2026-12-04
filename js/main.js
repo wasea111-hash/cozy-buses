@@ -130,8 +130,14 @@ function startLevel() {
   const th = THEMES[game.themeKey];
   const shape = SHAPE_NAMES[game.lv.shape] || '';
   banner(`Уровень ${save.level}`, `${shape} · ${th.name}`);
-  if (save.level === 1) setTimeout(() => toast('Нажми на автобус — он уедет, если путь свободен', 3500), 1200);
-  else if (INTROS[save.level]) setTimeout(() => toast(INTROS[save.level], 4500), 1400);
+  if (save.level === 1) {
+    setTimeout(() => toast('Нажми на автобус — он уедет, если путь свободен', 3500), 1200);
+    setTimeout(() => toast('🚶 Человечки ходят по кругу и садятся, когда проходят мимо своего автобуса', 5000), 5200);
+    save.loopTip = true; persist();
+  } else if (!save.loopTip) {
+    setTimeout(() => toast('🚶 Новое: человечки ходят по кругу и садятся, когда проходят мимо своего автобуса', 5500), 1400);
+    save.loopTip = true; persist();
+  } else if (INTROS[save.level]) setTimeout(() => toast(INTROS[save.level], 4500), 1400);
   game.begin();
 }
 

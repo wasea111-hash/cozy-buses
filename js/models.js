@@ -339,6 +339,33 @@ export function makeIce(L) {
   return g;
 }
 
+// табличка «сколько человечков на дорожке»: 7/15
+export function makeLabel() {
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 112;
+  const ctx = cv.getContext('2d');
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sprite = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false }));
+  sprite.scale.set(0.95, 0.42, 1);
+  sprite.renderOrder = 6;
+  const set = (text, warn) => {
+    ctx.clearRect(0, 0, 256, 112);
+    ctx.fillStyle = warn ? '#ffe3ea' : '#ffffff';
+    ctx.strokeStyle = warn ? '#ff7a8a' : '#a99cf0';
+    ctx.lineWidth = 8;
+    ctx.beginPath();
+    ctx.roundRect(8, 8, 240, 96, 48);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = warn ? '#d0405a' : '#5b4fb0';
+    ctx.font = 'bold 60px Nunito, Arial, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillText(text, 128, 62);
+    tex.needsUpdate = true;
+  };
+  return { sprite, set };
+}
+
 export function makeCounter() {
   const cv = document.createElement('canvas');
   cv.width = cv.height = 128;

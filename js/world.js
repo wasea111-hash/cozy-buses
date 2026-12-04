@@ -176,6 +176,7 @@ export class World {
     this.benchPos = { x: -swW / 2 + 0.6, z: lay.zMin + 0.35 };
     this._bench(this.benchPos.x, this.benchPos.z);
     this._shelter(lay, swW);
+    if (lay.loop) this._loopTrack(lay.loop, themeKey, T, rnd);
     // зебры по бокам остановки
     for (const sx of [-1, 1]) {
       for (let i = 0; i < 5; i++) {
@@ -289,6 +290,71 @@ export class World {
       this.group.add(b);
       this.birds.push(b);
     }
+  }
+
+  // кольцевая дорожка для пассажиров: плитка, стрелочки и клумба в середине
+  _loopTrack({ a, r, zb, zt }, themeKey, T, rnd) {
+    const zc = (zb + zt) / 2;
+    const stadium = (p, rad) => {
+      p.moveTo(-a, -rad);
+      p.lineTo(a, -rad);
+      p.absarc(a, 0, rad, -Math.PI / 2, Math.PI / 2, false);
+      p.lineTo(-a, rad);
+      p.absarc(-a, 0, rad, Math.PI / 2, Math.PI * 1.5, false);
+      return p;
+    };
+    const band = (rOut, rIn, h) => {
+      const s = stadium(new THREE.Shape(), rOut);
+      if (rIn) s.holes.push(stadium(new THREE.Path(), rIn));
+      const g = T(new THREE.ExtrudeGeometry(s, { depth: h, bevelEnabled: false, curveSegments: 18 }));
+      g.rotateX(-Math.PI / 2);
+      return g;
+    };
+    const eve = themeKey === 'evening';
+    // бортик и сама дорожка
+    this._m(band(r + 0.3, r - 0.3, 0.03), mat(eve ? 0xc9b8e0 : 0xe9d6f5, { roughness: 0.8 }), 0, 0.1, zc, false);
+    this._m(band(r + 0.24, r - 0.24, 0.035), mat(eve ? 0xe8b9a6 : 0xffd9c2, { roughness: 0.85 }), 0, 0.1, zc, false);
+    // зелёная серединка с цветочками
+    this._m(band(r - 0.3, 0, 0.09), mat(0x6fbf5e, { roughness: 0.95 }), 0, 0.1, zc, false);
+    const fl = [0xff8fb8, 0xffd34d, 0xffffff, 0xb59cff, 0xff9f6b];
+    const flG = geo('loopflower', () => new THREE.SphereGeometry(0.06, 8, 6));
+    for (let x = -a + 0.2; x <= a - 0.1; x += 0.42) {
+      const f = this._m(flG, mat(fl[Math.floor(rnd() * fl.length)]), x + (rnd() - 0.5) * 0.12, 0.22, zc + (rnd() - 0.5) * 0.25, false);
+      f.scale.setScalar(0.8 + rnd() * 0.5);
+    }
+    // стрелочки по направлению движения (по часовой)
+    const P = 4 * a + 2 * Math.PI * r;
+    const pt = (s) => {
+      s = ((s % P) + P) % P;
+      if (s < 2 * a) return [-a + s, zb];
+      s -= 2 * a;
+      if (s < Math.PI * r) { const t = s / r; return [a + r * Math.sin(t), zb - r + r * Math.cos(t)]; }
+      s -= Math.PI * r;
+      if (s < 2 * a) return [a - s, zt];
+      s -= 2 * a;
+      const t = s / r;
+      return [-a - r * Math.sin(t), zt + r - r * Math.cos(t)];
+    };
+    const chevG = geo('chev', () => {
+      const sh = new THREE.Shape();
+      sh.moveTo(0, 0.09); sh.lineTo(0.08, -0.04); sh.lineTo(0.03, -0.04); sh.lineTo(0, 0.02); sh.lineTo(-0.03, -0.04); sh.lineTo(-0.08, -0.04); sh.closePath();
+      const g = new THREE.ShapeGeometry(sh);
+      g.rotateX(-Math.PI / 2);
+      return g;
+    });
+    const n = Math.floor(P / 0.9);
+    const chev = new THREE.InstancedMesh(chevG, new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }), n);
+    this.temp.push(chev.material);
+    const o = new THREE.Object3D();
+    for (let i = 0; i < n; i++) {
+      const s = (i + 0.5) * (P / n);
+      const [x, z] = pt(s), [x2, z2] = pt(s + 0.05);
+      o.position.set(x, 0.14, z);
+      o.rotation.set(0, Math.atan2(-(x2 - x), -(z2 - z)), 0);
+      o.updateMatrix();
+      chev.setMatrixAt(i, o.matrix);
+    }
+    this.group.add(chev);
   }
 
   _shelter(lay, swW) {

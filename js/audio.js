@@ -484,24 +484,28 @@ export class SoundEngine {
       return;
     }
     const pulses = Array.isArray(ms) ? Math.ceil(ms.length / 2) : 1;
-    for (let i = 0; i < pulses; i++) setTimeout(() => this._iosTick(), i * 90);
+    // первый «тик» — синхронно, прямо внутри жеста пользователя
+    this._iosTick();
+    for (let i = 1; i < pulses; i++) setTimeout(() => this._iosTick(), i * 90);
   }
+  // Свежий скрытый свитч на каждый тик (как в библиотеке ios-haptics):
+  // клик по label переключает <input switch>, и iOS отвечает тактильным откликом.
   _iosTick() {
     const now = performance.now();
-    if (now - (this._lastTick || 0) < 50) return;
+    if (now - (this._lastTick || 0) < 40) return;
     this._lastTick = now;
-    if (!this._sw) {
+    try {
       const l = document.createElement('label');
+      l.setAttribute('aria-hidden', 'true');
+      l.style.display = 'none';
       const i = document.createElement('input');
       i.type = 'checkbox';
       i.setAttribute('switch', '');
       l.appendChild(i);
-      l.setAttribute('aria-hidden', 'true');
-      l.style.cssText = 'position:fixed;left:-200px;top:0;opacity:0;width:1px;height:1px;overflow:hidden;';
-      document.body.appendChild(l);
-      this._sw = l;
-    }
-    this._sw.click();
+      document.head.appendChild(l);
+      l.click();
+      document.head.removeChild(l);
+    } catch (e) {}
   }
 
   // ---------- фоновая музыка (генеративный lo-fi эмбиент) ----------
