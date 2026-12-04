@@ -1,0 +1,147 @@
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body {
+  margin: 0; height: 100%; overflow: hidden;
+  font-family: 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color: #3d3a4f;
+  background: linear-gradient(180deg, #cfe8ff 0%, #fff0dc 100%);
+  transition: background 1s;
+  user-select: none; -webkit-user-select: none;
+  touch-action: manipulation;
+}
+#game { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+.hidden { display: none !important; }
+
+/* ---- верхняя панель ---- */
+#hud {
+  position: fixed; top: calc(10px + env(safe-area-inset-top)); left: 10px; right: 10px;
+  display: flex; gap: 8px; align-items: center; justify-content: center; pointer-events: none;
+}
+.pill {
+  pointer-events: auto;
+  background: rgba(255, 255, 255, 0.88);
+  border-radius: 999px; padding: 8px 14px;
+  font-weight: 800; font-size: 16px;
+  box-shadow: 0 4px 14px rgba(60, 50, 90, 0.15);
+  display: flex; align-items: center; gap: 6px;
+  backdrop-filter: blur(6px);
+}
+.pill b { font-weight: 900; }
+.pill .ico { font-size: 16px; }
+#levelPill { margin-right: auto; }
+.coin.bump { animation: pop 0.35s; }
+.round {
+  pointer-events: auto; border: 0; width: 42px; height: 42px; border-radius: 50%;
+  background: rgba(255, 255, 255, 0.88); font-size: 20px; cursor: pointer;
+  box-shadow: 0 4px 14px rgba(60, 50, 90, 0.15);
+}
+
+/* ---- бустеры ---- */
+#boosters {
+  position: fixed; bottom: calc(14px + env(safe-area-inset-bottom)); left: 0; right: 0;
+  display: flex; justify-content: center; gap: 16px;
+}
+.booster {
+  position: relative; border: 0; cursor: pointer;
+  width: 78px; height: 78px; border-radius: 24px;
+  background: linear-gradient(180deg, #ffffff, #f1ecff);
+  box-shadow: 0 6px 0 #d4cbef, 0 10px 20px rgba(60, 50, 90, 0.18);
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  font-family: inherit; color: #4b4566; transition: transform 0.1s;
+}
+.booster:active { transform: translateY(4px); box-shadow: 0 2px 0 #d4cbef, 0 4px 10px rgba(60, 50, 90, 0.18); }
+.booster .bico { font-size: 30px; line-height: 1; }
+.booster .lbl { font-size: 12px; font-weight: 800; margin-top: 4px; }
+.booster .badge {
+  position: absolute; top: -6px; right: -6px; min-width: 26px; height: 26px; padding: 0 7px;
+  border-radius: 13px; background: #ff7a8a; color: #fff; font-weight: 900; font-size: 13px;
+  display: flex; align-items: center; justify-content: center; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+}
+.booster .badge.price { background: #ffc93c; color: #6b4b00; }
+.booster.active { background: linear-gradient(180deg, #fff6c8, #ffe58a); animation: wob 0.9s infinite; }
+.booster.disabled { opacity: 0.45; }
+
+/* ---- подсказки ---- */
+#toast {
+  position: fixed; left: 50%; top: calc(70px + env(safe-area-inset-top)); transform: translate(-50%, -10px);
+  background: rgba(61, 58, 79, 0.88); color: #fff; padding: 10px 18px; border-radius: 16px;
+  font-weight: 800; font-size: 15px; opacity: 0; transition: all 0.3s; pointer-events: none;
+  max-width: 88vw; text-align: center;
+}
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+#banner {
+  position: fixed; left: 0; right: 0; top: 30%; text-align: center; pointer-events: none;
+  opacity: 0; transition: opacity 0.6s;
+  text-shadow: 0 3px 0 rgba(255, 255, 255, 0.7), 0 6px 18px rgba(60, 50, 90, 0.25);
+}
+#banner.show { opacity: 1; }
+#banner .b1 { font-size: 40px; font-weight: 900; color: #4b4566; }
+#banner .b2 { font-size: 20px; font-weight: 800; color: #6d6790; }
+
+/* ---- старт ---- */
+.screen {
+  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(255, 255, 255, 0.25); backdrop-filter: blur(3px);
+}
+.startCard { text-align: center; padding: 30px 26px; }
+.logoBus { font-size: 84px; animation: drive 2.4s ease-in-out infinite; filter: drop-shadow(0 8px 10px rgba(60, 50, 90, 0.25)); }
+h1 {
+  font-size: 52px; line-height: 1; margin: 8px 0 10px; font-weight: 900; color: #fff;
+  text-shadow: 0 4px 0 #ff8fa3, 0 8px 0 #c86b7e, 0 14px 22px rgba(80, 40, 60, 0.3);
+  letter-spacing: 0.5px;
+}
+.sub { font-size: 17px; font-weight: 800; color: #5b5577; margin: 0 0 24px; }
+.tip { font-size: 14px; font-weight: 700; color: #6d6790; margin-top: 18px; }
+
+button.big {
+  border: 0; cursor: pointer; font-family: inherit;
+  font-size: 22px; font-weight: 900; color: #fff;
+  padding: 14px 40px; border-radius: 22px;
+  background: linear-gradient(180deg, #7fd36a, #4fb45a);
+  box-shadow: 0 6px 0 #3a8f45, 0 12px 22px rgba(40, 110, 60, 0.3);
+  transition: transform 0.1s;
+}
+button.big:active { transform: translateY(4px); box-shadow: 0 2px 0 #3a8f45; }
+#btnPlay { animation: breathe 1.8s ease-in-out infinite; font-size: 26px; padding: 16px 56px; }
+button.soft {
+  border: 0; cursor: pointer; font-family: inherit; font-size: 16px; font-weight: 800;
+  padding: 10px 20px; border-radius: 16px; background: #efeaff; color: #5b5577; margin: 6px 0;
+}
+
+/* ---- окна ---- */
+.modal {
+  position: fixed; inset: 0; display: flex; align-items: center; justify-content: center;
+  background: rgba(40, 36, 60, 0.35); backdrop-filter: blur(2px);
+  animation: fade 0.3s;
+}
+.card {
+  background: #fffdf8; border-radius: 30px; padding: 26px 26px 24px; width: min(340px, 88vw);
+  text-align: center; box-shadow: 0 20px 50px rgba(40, 30, 70, 0.3);
+  animation: popin 0.45s cubic-bezier(0.2, 1.4, 0.4, 1);
+  display: flex; flex-direction: column; align-items: center; gap: 8px;
+}
+.card h2 { margin: 4px 0; font-size: 28px; font-weight: 900; }
+.card p { margin: 2px 0 10px; font-weight: 700; color: #6d6790; }
+.stars { font-size: 40px; letter-spacing: 4px; }
+.stars span { display: inline-block; animation: popin 0.5s both; }
+.emoji { font-size: 56px; }
+#loseSlotCost { display: block; font-size: 14px; font-weight: 800; opacity: 0.9; margin-top: 2px; }
+.reward { font-size: 26px; font-weight: 900 !important; color: #c98a00 !important; }
+.row { display: flex; align-items: center; justify-content: space-between; width: 100%; font-weight: 800; font-size: 17px; padding: 8px 4px; }
+.row input[type=range] { width: 55%; accent-color: #8b7bff; }
+.row.check input { width: 22px; height: 22px; accent-color: #8b7bff; }
+
+.flycoin { position: fixed; font-size: 26px; pointer-events: none; z-index: 50; transition: all 0.8s cubic-bezier(0.5, -0.3, 0.6, 1); }
+
+@keyframes pop { 50% { transform: scale(1.25); } }
+@keyframes wob { 0%, 100% { transform: rotate(-3deg); } 50% { transform: rotate(3deg); } }
+@keyframes drive { 0%, 100% { transform: translateX(-14px) rotate(-2deg); } 50% { transform: translateX(14px) rotate(2deg); } }
+@keyframes breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.06); } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes popin { from { transform: scale(0.6); opacity: 0; } }
+
+@media (max-width: 380px) {
+  .booster { width: 70px; height: 70px; }
+  .pill { padding: 7px 11px; font-size: 15px; }
+  h1 { font-size: 44px; }
+}
