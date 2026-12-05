@@ -286,35 +286,217 @@ export function makePlanter(seed) {
   return g;
 }
 
-// ---------- котик на скамейке ----------
+// ---------- котик: пушистый полосатый, с ошейником и колокольчиком ----------
 export function makeCat() {
   const g = new THREE.Group();
-  const fur = mat(0xf0a35e, { roughness: 0.8 });
-  const light = mat(0xfff1df, { roughness: 0.8 });
+  const fur = mat(0xf2a057, { roughness: 0.85 });
+  const stripe = mat(0xd9772e, { roughness: 0.85 });
+  const light = mat(0xfff3e3, { roughness: 0.85 });
+  const pink = mat(0xff9fb2, { roughness: 0.6 });
+  const dark = mat(0x2b2433, { roughness: 0.3 });
+  const shine = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const sph = (k, r, w = 16, h = 12) => geo(k, () => new THREE.SphereGeometry(r, w, h));
   const body = new THREE.Group();
   g.add(body);
-  const torso = add(body, geo('cattorso', () => new THREE.SphereGeometry(0.16, 16, 12)), fur, 0, 0.14, 0);
-  torso.scale.set(1.25, 0.95, 1);
-  add(body, geo('catbelly', () => new THREE.SphereGeometry(0.1, 12, 10)), light, 0.02, 0.12, 0.08);
-  const head = new THREE.Group();
-  head.position.set(0.12, 0.3, 0.04);
-  body.add(head);
-  add(head, geo('cathead', () => new THREE.SphereGeometry(0.115, 16, 12)), fur, 0, 0, 0);
-  add(head, geo('catmuzzle', () => new THREE.SphereGeometry(0.05, 10, 8)), light, 0, -0.03, 0.09);
-  for (const sx of [-0.06, 0.06]) {
-    const ear = add(head, geo('catear', () => new THREE.ConeGeometry(0.04, 0.08, 4)), fur, sx, 0.1, 0);
-    ear.rotation.z = -sx * 3;
-    const eye = add(head, geo('cateye', () => new THREE.SphereGeometry(0.018, 8, 6)), mat(0x2a2a2a), sx * 0.75, 0.015, 0.1);
-    eye.scale.y = 1.3;
+  // туловище сидящего котика
+  const torso = add(body, sph('kc_torso', 0.15), fur, 0, 0.15, 0);
+  torso.scale.set(1, 1.18, 0.95);
+  const chest = add(body, sph('kc_chest', 0.09), light, 0, 0.17, 0.085);
+  chest.scale.set(1, 1.3, 0.7);
+  for (const sx of [-1, 1]) {
+    // задние лапки-«булочки» и передние лапки
+    const h = add(body, sph('kc_haunch', 0.085), fur, sx * 0.095, 0.075, -0.02);
+    h.scale.set(0.9, 0.85, 1.25);
+    const paw = add(body, sph('kc_paw', 0.04, 10, 8), light, sx * 0.05, 0.03, 0.11);
+    paw.scale.set(1, 0.75, 1.35);
+    // полоски на боках
+    for (let i = 0; i < 3; i++) {
+      const s = add(body, sph('kc_stripe', 0.05, 8, 6), stripe, sx * 0.138, 0.2 - i * 0.055, -0.02 - i * 0.01);
+      s.scale.set(0.25, 0.32, 1.1);
+    }
   }
-  add(head, geo('catnose', () => new THREE.SphereGeometry(0.014, 6, 6)), mat(0xff8aa0), 0, -0.01, 0.135);
+  // ошейник с колокольчиком
+  const collar = add(body, geo('kc_collar', () => new THREE.TorusGeometry(0.085, 0.016, 8, 22)), pink, 0, 0.28, 0.012);
+  collar.rotation.x = Math.PI / 2 - 0.25;
+  add(body, sph('kc_bell', 0.026, 10, 8), mat(0xffd34d, { metalness: 0.6, roughness: 0.25 }), 0, 0.255, 0.1);
+
+  const head = new THREE.Group();
+  head.position.set(0, 0.37, 0.02);
+  body.add(head);
+  const skull = add(head, sph('kc_head', 0.125), fur, 0, 0, 0);
+  skull.scale.set(1.12, 0.95, 1);
+  for (const sx of [-1, 1]) {
+    const cheek = add(head, sph('kc_cheek', 0.06, 10, 8), fur, sx * 0.085, -0.045, 0.035);
+    cheek.scale.set(1.1, 0.8, 0.9);
+    const ear = add(head, geo('kc_ear', () => new THREE.ConeGeometry(0.048, 0.095, 10)), fur, sx * 0.075, 0.1, -0.005);
+    ear.rotation.z = -sx * 0.32;
+    const inner = add(head, geo('kc_earin', () => new THREE.ConeGeometry(0.028, 0.06, 10)), pink, sx * 0.072, 0.093, 0.016);
+    inner.rotation.z = -sx * 0.32;
+    const muz = add(head, sph('kc_muzzle', 0.036, 10, 8), light, sx * 0.026, -0.04, 0.1);
+    muz.scale.set(1, 0.85, 0.8);
+    // усы
+    for (let i = 0; i < 3; i++) {
+      const w = add(head, geo('kc_whisker', () => new THREE.CylinderGeometry(0.0025, 0.0025, 0.13, 4)), light, sx * 0.1, -0.04 + (i - 1) * 0.012, 0.09);
+      w.rotation.z = Math.PI / 2 + sx * (i - 1) * 0.18;
+      w.rotation.y = -sx * 0.25;
+      w.castShadow = false;
+    }
+  }
+  // глазки — отдельной группой, чтобы котик моргал
+  const eyes = new THREE.Group();
+  head.add(eyes);
+  for (const sx of [-1, 1]) {
+    const e = add(eyes, sph('kc_eye', 0.024, 12, 10), dark, sx * 0.05, 0.012, 0.105);
+    e.scale.set(1, 1.25, 0.8);
+    const s = add(eyes, sph('kc_shine', 0.008, 6, 6), shine, sx * 0.05 + 0.007, 0.024, 0.124);
+    s.castShadow = false;
+  }
+  add(head, sph('kc_nose', 0.014, 8, 6), pink, 0, -0.022, 0.125).scale.set(1.3, 0.8, 1);
+  // полоски на лбу
+  for (let i = -1; i <= 1; i++) {
+    const s = add(head, sph('kc_fstripe', 0.03, 8, 6), stripe, i * 0.03, 0.08, 0.075 - Math.abs(i) * 0.01);
+    s.scale.set(0.32, 0.9, 0.5);
+    s.rotation.z = -i * 0.25;
+  }
+  // хвост из шариков, кончик светлый
   const tail = new THREE.Group();
-  tail.position.set(-0.17, 0.1, 0);
+  tail.position.set(0.04, 0.05, -0.12);
   body.add(tail);
-  const t = add(tail, geo('cattail', () => new THREE.TorusGeometry(0.1, 0.028, 6, 14, Math.PI * 1.1)), fur, 0, 0.08, 0);
-  t.rotation.z = Math.PI * 0.4;
-  g.userData = { body, head, tail };
+  for (let i = 0; i < 8; i++) {
+    const a = i / 7;
+    const x = 0.06 + Math.sin(a * 2.4) * 0.13, z = -0.03 + Math.cos(a * 2.4) * 0.09 - 0.06, y = 0.01 + a * 0.08;
+    add(tail, sph('kc_tail', 0.034 - a * 0.008, 10, 8), i >= 6 ? light : i % 2 ? stripe : fur, x, y, z);
+  }
+  g.userData = { body, head, tail, eyes };
   return g;
+}
+
+// ---------- цветочный ларёк у остановки ----------
+export function makeKiosk() {
+  const g = new THREE.Group();
+  const wood = mat(0xd9a066, { roughness: 0.8 });
+  const woodDark = mat(0xa8713f, { roughness: 0.8 });
+  const mint = mat(0xa8e6cf, { roughness: 0.7 });
+  const white = mat(0xffffff, { roughness: 0.6 });
+  const rose = mat(0xff9cbc, { roughness: 0.6 });
+  // прилавок
+  add(g, rbox(1.3, 0.55, 0.62, 0.06), mint, 0, 0.3, 0);
+  add(g, rbox(1.4, 0.07, 0.72, 0.03), wood, 0, 0.6, 0.02);
+  for (let i = 0; i < 4; i++) add(g, box(0.02, 0.4, 0.01), white, -0.45 + i * 0.3, 0.3, 0.312);
+  // стойки и полосатый навес с фестончиками
+  for (const sx of [-0.62, 0.62]) for (const sz of [-0.26, 0.26]) add(g, geo('k_post', () => new THREE.CylinderGeometry(0.025, 0.025, 0.75, 8)), woodDark, sx, 0.98, sz);
+  const awn = new THREE.Group();
+  awn.position.set(0, 1.42, 0.05);
+  awn.rotation.x = 0.32;
+  g.add(awn);
+  const n = 7, w = 1.5 / n;
+  for (let i = 0; i < n; i++) {
+    const m = i % 2 ? white : rose;
+    add(awn, box(w, 0.04, 0.86), m, -0.75 + w / 2 + i * w, 0, 0);
+    const sc = add(awn, geo('k_scallop', () => new THREE.CylinderGeometry(w / 2, w / 2, 0.04, 14, 1, false, 0, Math.PI)), m, -0.75 + w / 2 + i * w, -0.02, 0.43);
+    sc.rotation.set(Math.PI / 2, Math.PI / 2, 0);
+  }
+  // вывеска
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 80;
+  const c = cv.getContext('2d');
+  c.fillStyle = '#fff7fb'; c.beginPath(); c.roundRect(4, 4, 248, 72, 30); c.fill();
+  c.strokeStyle = '#ff7fa8'; c.lineWidth = 6; c.stroke();
+  c.fillStyle = '#e8517a'; c.font = 'bold 46px Nunito, Arial, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+  c.fillText('Цветы', 128, 44);
+  const tex = new THREE.CanvasTexture(cv);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sign = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.225), new THREE.MeshBasicMaterial({ map: tex, transparent: true }));
+  sign.position.set(0, 1.62, -0.12);
+  sign.rotation.x = -0.25;
+  g.add(sign);
+  // вёдра с букетами на прилавке и перед ним
+  const pail = mat(0xb8c4d6, { metalness: 0.4, roughness: 0.35 });
+  const stem = mat(0x4f9e4f, { roughness: 0.9 });
+  const petals = [0xff6f91, 0xffd34d, 0xffffff, 0xb59cff, 0xff9f6b, 0xff8fb8];
+  const bunches = [[-0.42, 0.64, 0.05, 0.7], [0, 0.64, 0.08, 0.7], [0.42, 0.64, 0.05, 0.7], [-0.4, 0, 0.5, 1], [0.05, 0, 0.55, 1], [0.48, 0, 0.47, 1]];
+  bunches.forEach(([x, y, z, s], j) => {
+    const b = new THREE.Group();
+    b.position.set(x, y, z);
+    b.scale.setScalar(s);
+    g.add(b);
+    add(b, geo('k_pail', () => new THREE.CylinderGeometry(0.11, 0.085, 0.2, 14)), pail, 0, 0.1, 0);
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI * 2 + j;
+      const r = k ? 0.06 : 0;
+      add(b, geo('k_stem', () => new THREE.CylinderGeometry(0.008, 0.008, 0.2, 4)), stem, Math.cos(a) * r, 0.28, Math.sin(a) * r).castShadow = false;
+      const f = add(b, geo('k_bloom', () => new THREE.IcosahedronGeometry(0.05, 1)), mat(petals[(j + k) % petals.length], { roughness: 0.6 }), Math.cos(a) * r * 1.4, 0.38 + (k ? 0 : 0.04), Math.sin(a) * r * 1.4);
+      f.scale.y = 0.8;
+    }
+  });
+  g.userData.awning = awn;
+  return g;
+}
+
+// ---------- фонтанчик: двухъярусная чаша, струйки и круги на воде ----------
+export function makeFountain() {
+  const g = new THREE.Group();
+  const stone = mat(0xe3ddf0, { roughness: 0.75 });
+  const stoneDark = mat(0xc9c0dd, { roughness: 0.8 });
+  const waterM = new THREE.MeshStandardMaterial({ color: 0x7fd3ff, transparent: true, opacity: 0.82, roughness: 0.08, metalness: 0.1, emissive: 0x2a8ac0, emissiveIntensity: 0.25 });
+  // нижняя чаша
+  add(g, geo('f_base', () => new THREE.CylinderGeometry(0.72, 0.78, 0.26, 32)), stone, 0, 0.13, 0);
+  const rim = add(g, geo('f_rim', () => new THREE.TorusGeometry(0.71, 0.06, 10, 40)), stoneDark, 0, 0.27, 0);
+  rim.rotation.x = Math.PI / 2;
+  const water = add(g, geo('f_water', () => new THREE.CircleGeometry(0.66, 32)), waterM, 0, 0.245, 0);
+  water.rotation.x = -Math.PI / 2;
+  water.castShadow = false;
+  // ножка и верхняя чаша
+  add(g, geo('f_stem', () => new THREE.CylinderGeometry(0.08, 0.12, 0.42, 16)), stone, 0, 0.45, 0);
+  add(g, geo('f_bowl', () => new THREE.CylinderGeometry(0.34, 0.16, 0.12, 24)), stone, 0, 0.66, 0);
+  const water2 = add(g, geo('f_water2', () => new THREE.CircleGeometry(0.3, 24)), waterM, 0, 0.721, 0);
+  water2.rotation.x = -Math.PI / 2;
+  water2.castShadow = false;
+  add(g, geo('f_spout', () => new THREE.CylinderGeometry(0.035, 0.05, 0.2, 10)), stoneDark, 0, 0.8, 0);
+  add(g, geo('f_top', () => new THREE.SphereGeometry(0.06, 12, 10)), stoneDark, 0, 0.92, 0);
+  // капельки: верхняя струя и переливы из верхней чаши
+  const n = 48;
+  const dropM = new THREE.MeshBasicMaterial({ color: 0xcff0ff, transparent: true, opacity: 0.9 });
+  const drops = new THREE.InstancedMesh(geo('f_drop', () => new THREE.SphereGeometry(0.022, 6, 5)), dropM, n);
+  drops.frustumCulled = false;
+  g.add(drops);
+  // круги на воде
+  const rings = [];
+  for (let i = 0; i < 3; i++) {
+    const rm = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0, depthWrite: false });
+    const r = new THREE.Mesh(geo('f_ring', () => new THREE.RingGeometry(0.9, 1, 32)), rm);
+    r.rotation.x = -Math.PI / 2;
+    r.position.y = 0.25;
+    r.userData.ph = i / 3;
+    g.add(r);
+    rings.push(r);
+  }
+  g.userData = { drops, n, rings, mats: [waterM, dropM, ...rings.map((r) => r.material)], splash: 0 };
+  return g;
+}
+
+const _o = new THREE.Object3D();
+export function updateFountain(f, t) {
+  const { drops, n, rings } = f.userData;
+  const boost = 1 + f.userData.splash * 0.8;
+  for (let i = 0; i < n; i++) {
+    const a = (i * 2.399) % (Math.PI * 2);
+    const top = i % 2 === 0;
+    const k = (t * (top ? 0.9 : 0.7) + (i / n) * 3.1) % 1;
+    let r, y;
+    if (top) { r = 0.27 * k; y = 0.95 + (0.5 * k - 0.74 * k * k) * boost; }
+    else { r = 0.33 + 0.12 * k; y = 0.7 - 0.45 * k * k; }
+    _o.position.set(Math.cos(a) * r, y, Math.sin(a) * r);
+    _o.scale.setScalar(top ? 1 : 0.8 + 0.4 * (1 - k));
+    _o.updateMatrix();
+    drops.setMatrixAt(i, _o.matrix);
+  }
+  drops.instanceMatrix.needsUpdate = true;
+  for (const r of rings) {
+    const k = (t * 0.35 + r.userData.ph) % 1;
+    r.scale.setScalar(0.12 + k * 0.5);
+    r.material.opacity = 0.45 * (1 - k);
+  }
 }
 
 // ---------- лёд ----------

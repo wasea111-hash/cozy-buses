@@ -91,6 +91,7 @@ export class SoundEngine {
 
     this.startMusic();
     this._ambLoop();
+    this._water();
   }
 
   get now() { return this.ctx.currentTime; }
@@ -596,6 +597,43 @@ export class SoundEngine {
       }
       this._ambLoop();
     }, next * 1000);
+  }
+
+  // тихое журчание фонтанчика: шум через полосовой фильтр + редкие «бульки»
+  _water() {
+    const ctx = this.ctx;
+    const s = ctx.createBufferSource();
+    s.buffer = this.noise; s.loop = true;
+    const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 1400; bp.Q.value = 0.6;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 3200;
+    const g = ctx.createGain(); g.gain.value = 0.011;
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 0.23;
+    const lg = ctx.createGain(); lg.gain.value = 0.004;
+    lfo.connect(lg); lg.connect(g.gain); lfo.start();
+    s.connect(bp); bp.connect(lp); lp.connect(g); g.connect(this._out(this.ambBus, 0.35));
+    s.start();
+    const plips = () => {
+      if (this.ctx.state === 'running') this._plip(this.now, 0.012 + Math.random() * 0.01, 0.2 + Math.random() * 0.4, this.ambBus);
+      setTimeout(plips, 500 + Math.random() * 1600);
+    };
+    plips();
+  }
+  _plip(t, vol, pan, dest) {
+    const f = 700 + Math.random() * 900;
+    this._tone('sine', f, t, 0.004, vol, 0.07, this._out(dest, pan), f * 2.1);
+  }
+  // плеск, когда нажимаешь на фонтан
+  splash() {
+    if (!this.ok) return;
+    const t = this.now;
+    this._noise(t, 0.5, 'lowpass', 2600, 0.7, 0.07, 0.01, this.sfxBus, 700);
+    for (let i = 0; i < 7; i++) this._plip(t + 0.04 + i * 0.05 + Math.random() * 0.03, 0.05, Math.random() - 0.5, this.sfxDry);
+  }
+  // колокольчик над дверью цветочного ларька
+  chime() {
+    if (!this.ok) return;
+    const t = this.now;
+    [1568, 1976, 2349, 2637].forEach((f, i) => this.bell(f, t + i * 0.07, 0.07, this.sfxBus, (i - 1.5) * 0.3));
   }
 
   _bird() {

@@ -87,6 +87,7 @@ function bumpCoins() {
 
 const game = new Game($('game'), sound, {
   onHud: hud,
+  name: () => save.name,
   toast,
   float: floatText,
   onCoins: (n) => { save.coins += n; persist(); bumpCoins(); },

@@ -314,6 +314,8 @@ export class Game {
     const xm = Math.max(L.C / 2 + 1.2, L.slotSpan / 2 + 0.6);
     const pts = [];
     for (const x of [-xm, xm]) for (const z of [L.zMin, L.zMax]) for (const y of [0, 0.9]) pts.push(new THREE.Vector3(x, y, z));
+    // ларёк и фонтанчик за остановкой тоже должны попадать в кадр
+    for (const x of [-3.3, 3.3]) pts.push(new THREE.Vector3(x, 1.7, L.zMin - 1.2), new THREE.Vector3(x, 0, L.zMin - 2.2));
     const el = (58 * Math.PI) / 180;
     const dir = new THREE.Vector3(0, Math.sin(el), Math.cos(el));
     const target = new THREE.Vector3(0, 0, (L.zMin + L.zMax) / 2);
@@ -351,6 +353,8 @@ export class Game {
     const ndc = new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1, -((e.clientY - rect.top) / rect.height) * 2 + 1);
     this.ray.setFromCamera(ndc, this.camera);
     if (this.cat && this.ray.intersectObject(this.cat, true).length) return this.petCat();
+    if (this.world.fountain && this.ray.intersectObject(this.world.fountain, true).length) return this.tapFountain();
+    if (this.world.kiosk && this.ray.intersectObject(this.world.kiosk, true).length) return this.tapKiosk();
     const roots = this.buses.filter((b) => b.state === 'lot').map((b) => b.vis.root);
     const hits = this.ray.intersectObjects(roots, true);
     let bus = null;
@@ -991,6 +995,32 @@ export class Game {
     if (++this.petCount === 5) this.cb.toast?.('Котик тебя обожает 💕');
   }
 
+  tapFountain() {
+    const f = this.world.fountain;
+    f.userData.splash = 1;
+    this.sound.splash();
+    this._vibe(12);
+    const p = f.position;
+    this.particles.sparkle(p.x, 1.0, p.z, 0xbfeaff, 14, 1.1);
+    if (Math.random() < 0.35) this.particles.hearts(p.x, 1.2, p.z, 3);
+    if (!this.wished) { this.wished = true; this.cb.toast?.('💫 Загадай желание — фонтанчик всё слышит'); }
+  }
+
+  tapKiosk() {
+    const k = this.world.kiosk;
+    this.sound.chime();
+    this._vibe(10);
+    const p = k.position;
+    const cols = [0xff6f91, 0xffd34d, 0xb59cff, 0xffffff];
+    for (const c of cols) this.particles.sparkle(p.x, 1.1, p.z + 0.4, c, 4, 1);
+    this.particles.hearts(p.x, 1.3, p.z + 0.4, 2);
+    const name = this.cb.name?.() || '';
+    const lines = [`Букет для ${name || 'тебя'} 💐`, 'Самые красивые цветы — тебе 🌷', 'Тюльпанчики и ромашки, выбирай 🌼', 'Это от того, кто тебя любит 💕'];
+    this.cb.toast?.(lines[(this.kioskN = ((this.kioskN || 0) + 1)) % lines.length]);
+    const a = k.userData.awning;
+    this.tween(0.5, (q) => (a.position.y = 1.42 + Math.sin(q * Math.PI) * 0.06), 'lin');
+  }
+
   _wave(p) {
     if (p.waving) return;
     p.waving = true;
@@ -1011,6 +1041,10 @@ export class Game {
     tail.rotation.y = Math.sin(t * (this.catPet > 0 ? 6 : 1.6)) * 0.5;
     if (this.catPet <= 0) body.scale.y = 1 + Math.sin(t * 2.2) * 0.02;
     this.catPet -= dt;
+    // котик моргает
+    this.blinkT = (this.blinkT ?? 2) - dt;
+    if (this.blinkT <= 0) this.blinkT = 2.5 + Math.random() * 4;
+    this.cat.userData.eyes.scale.y = this.blinkT < 0.12 || this.catPet > 0 ? 0.15 : 1;
     // иногда котик сам поворачивает голову к автобусам
     this.catNext -= dt;
     if (this.catNext <= 0) {

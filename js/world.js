@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mulberry32 } from './levelgen.js';
-import { geo, mat } from './models.js';
+import { geo, mat, makeKiosk, makeFountain, updateFountain } from './models.js';
 
 export const THEME_ORDER = ['morning', 'day', 'sunset', 'evening'];
 export const THEMES = {
@@ -177,6 +177,7 @@ export class World {
     this._bench(this.benchPos.x, this.benchPos.z);
     this._shelter(lay, swW);
     if (lay.loop) this._loopTrack(lay.loop, themeKey, T, rnd);
+    this._decor(lay, T);
     // зебры по бокам остановки
     for (const sx of [-1, 1]) {
       for (let i = 0; i < 5; i++) {
@@ -193,7 +194,7 @@ export class World {
 
     // деревья, кусты, цветы
     const isFree = (x, z, pad) =>
-      !(x > -swW / 2 - pad && x < swW / 2 + pad && z > lay.zMin - pad && z < lay.zRear + pad) &&
+      !(x > -swW / 2 - pad && x < swW / 2 + pad && z > lay.zMin - 2.3 - pad && z < lay.zRear + pad) &&
       !(x > lay.xL - 1 - pad && x < lay.xR + 1 + pad && z > lay.zTop - 1 - pad && z < lay.zBot + 1 + pad) &&
       !(z > lay.zTop - 0.9 - pad && z < lay.zTop + 0.9 + pad);
     // домики подальше от поля
@@ -290,6 +291,21 @@ export class World {
       this.group.add(b);
       this.birds.push(b);
     }
+  }
+
+  // площадь за остановкой: цветочный ларёк и фонтанчик (модели одни на всю игру)
+  _decor(lay, T) {
+    const z = lay.zMin - 1.2;
+    const pave = mat(0xefe2cc, { roughness: 0.9 });
+    const plaza = this._m(T(new THREE.CylinderGeometry(1.05, 1.05, 0.06, 40)), pave, 2.45, 0.03, z, false);
+    plaza.receiveShadow = true;
+    this._m(geo('kioskpad', () => new THREE.BoxGeometry(1.9, 0.06, 1.3)), pave, -2.4, 0.03, z + 0.05, false);
+    this.kiosk = this.kiosk || makeKiosk();
+    this.kiosk.position.set(-2.4, 0.06, z);
+    this.kiosk.rotation.y = 0.12;
+    this.fountain = this.fountain || makeFountain();
+    this.fountain.position.set(2.45, 0.06, z);
+    this.group.add(this.kiosk, this.fountain);
   }
 
   // кольцевая дорожка для пассажиров: плитка, стрелочки и клумба в середине
@@ -520,6 +536,12 @@ export class World {
   }
 
   update(dt, t) {
+    if (this.fountain) {
+      const f = this.fountain.userData;
+      f.splash = Math.max(0, f.splash - dt * 1.2);
+      updateFountain(this.fountain, t);
+    }
+    if (this.kiosk) this.kiosk.userData.awning.rotation.z = Math.sin(t * 1.3) * 0.012;
     for (const tg of this.swayers || []) {
       tg.rotation.z = Math.sin(t * 1.1 + tg.userData.ph) * 0.035;
       tg.rotation.x = Math.sin(t * 0.8 + tg.userData.ph * 1.7) * 0.025;
