@@ -97,8 +97,12 @@ const game = new Game($('game'), sound, {
     $('rewardNum').textContent = reward;
     $('winTitle').textContent = winTitle();
     $('winNote').textContent = winNote(save.name, save.level, { clean: usedBoosters === 0, combo: maxCombo });
+    const t = ticketNumber(save.level % 10 === 0 || Math.random() < 0.1);
+    $('ticketNo').textContent = '№ ' + t.num;
+    $('lucky').classList.toggle('hidden', !t.lucky);
     $('winModal').classList.remove('hidden');
     $('winModal').dataset.reward = reward;
+    if (t.lucky) setTimeout(() => sound.coin(), 700);
     const stars = usedBoosters === 0 ? 3 : usedBoosters <= 2 ? 2 : 1;
     $('winModal').querySelector('.stars').innerHTML = [0, 1, 2]
       .map((i) => `<span class="${i < stars ? '' : 'dim'}" style="animation-delay:${0.15 + i * 0.18}s">⭐</span>`).join('');
@@ -114,6 +118,18 @@ const game = new Game($('game'), sound, {
     $('loseModal').classList.remove('hidden');
   },
 });
+
+// номер билета; «счастливый», если сумма первых трёх цифр равна сумме последних трёх
+function ticketNumber(forceLucky) {
+  const d = Array.from({ length: 3 }, () => Math.floor(Math.random() * 10));
+  let tail;
+  if (forceLucky) {
+    tail = d.slice();
+    for (let i = 2; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [tail[i], tail[j]] = [tail[j], tail[i]]; }
+  } else tail = Array.from({ length: 3 }, () => Math.floor(Math.random() * 10));
+  const sum = (a) => a[0] + a[1] + a[2];
+  return { num: d.join('') + tail.join(''), lucky: sum(d) === sum(tail) };
+}
 
 const INTROS = {
   4: '🌸 Клумбы не сдвинуть — автобусы в них упираются',
@@ -276,6 +292,7 @@ $('btnRestart').onclick = () => {
 
 function greet() {
   $('hello').textContent = save.name ? `Привет, ${save.name}! 💛` : '';
+  $('startRoute').textContent = save.level;
 }
 greet();
 

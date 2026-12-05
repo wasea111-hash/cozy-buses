@@ -9,7 +9,7 @@
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🚌</text></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;800;900&family=Unbounded:wght@600;800&family=Caveat:wght@600;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="css/style.css">
   <script type="importmap">
     {
@@ -24,7 +24,7 @@
   <canvas id="game"></canvas>
 
   <div id="hud" class="hidden">
-    <div class="pill" id="levelPill">Уровень <b id="levelNum">1</b></div>
+    <div class="pill" id="levelPill" title="Карта уровней"><b class="routeNo sm" id="levelNum">1</b><span class="plbl">уровень</span></div>
     <div class="pill" id="peoplePill"><span class="ico">🧍</span><b id="peopleLeft">0</b></div>
     <div class="pill coin" id="coinPill"><span class="ico">🪙</span><b id="coins">0</b></div>
     <button id="btnSettings" class="round" aria-label="Настройки">⚙️</button>
@@ -42,39 +42,44 @@
   <div id="start" class="screen">
     <div class="startCard">
       <div class="logoBus">🚌</div>
-      <div id="hello"></div>
-      <h1>Уютные<br>автобусы</h1>
+      <div class="routeBoard">
+        <span class="routeNo" id="startRoute">1</span>
+        <h1>Уютные<br>автобусы</h1>
+      </div>
+      <div id="hello" class="hand"></div>
       <p class="sub">Рассади пассажиров по автобусам их цвета</p>
-      <button id="btnPlay" class="big">Играть</button>
-      <br><button id="btnMap" class="soft mapbtn">🗺️ Уровни</button>
-      <p class="tip">🎧 Лучше со звуком · 🐱 котика можно погладить</p>
+      <button id="btnPlay" class="big">Поехали</button>
+      <button id="btnMap" class="soft mapbtn">Карта уровней</button>
+      <p class="tip">🎧 Со звуком уютнее, а котика можно погладить</p>
     </div>
   </div>
 
   <div id="winModal" class="modal hidden">
-    <div class="card">
+    <div class="card ticket">
+      <div class="tkHead"><span>Билет на автобус</span><span id="ticketNo">№ 000000</span></div>
+      <div class="lucky hidden" id="lucky">Счастливый! Загадай желание 💛</div>
       <div class="stars">⭐⭐⭐</div>
       <h2 id="winTitle">Все уехали!</h2>
       <p class="note" id="winNote"></p>
-      <p class="reward">+<b id="rewardNum">0</b> 🪙</p>
+      <div class="stub"><span>Награда</span><span class="reward">+<b id="rewardNum">0</b> 🪙</span></div>
       <button id="btnNext" class="big">Дальше</button>
     </div>
   </div>
 
   <div id="loseModal" class="modal hidden">
-    <div class="card">
-      <div class="emoji">🚏</div>
+    <div class="card ticket transfer">
+      <div class="tkHead"><span>Пересадка</span><span>🚏</span></div>
       <h2 id="loseTitle">Места кончились</h2>
       <p class="note" id="loseNote"></p>
-      <p>Пассажирам некуда сесть. Можно открыть ещё одно место.</p>
-      <button id="btnLoseSlot" class="big">🅿️ +1 место <span id="loseSlotCost"></span></button>
+      <p class="why">Пассажирам некуда сесть. Открой ещё одно место у остановки или начни уровень заново.</p>
+      <button id="btnLoseSlot" class="big">🅿️ Открыть место <span id="loseSlotCost"></span></button>
       <button id="btnRetry" class="soft">Начать заново</button>
     </div>
   </div>
 
   <div id="mapModal" class="modal hidden">
     <div class="card mapcard">
-      <h2>Уровни</h2>
+      <h2>Карта маршрута</h2>
       <p id="mapProgress"></p>
       <div id="mapGrid"></div>
       <button id="btnMapClose" class="big">Закрыть</button>
